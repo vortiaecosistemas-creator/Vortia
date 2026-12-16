@@ -39,6 +39,12 @@ const PROYECTOS = [
   },
   {
     sector: "Inmobiliarias",
+    nombre: "VeaInmo, captador de propiedades",
+    estado: "Proyecto creado",
+    d: "El propietario deja sus datos en una página sencilla. Un agente de IA lo puntúa de 0 a 10, guarda el contacto, te avisa por correo y, si el interés es alto, un agente de voz lo llama al momento. Los que no están listos pasan a un seguimiento automático.",
+  },
+  {
+    sector: "Inmobiliarias",
     nombre: "Fichas de inmuebles con IA",
     estado: "Prototipo",
     d: "A partir de los datos y las fotos de un inmueble, prepara la descripción, el texto para Instagram, la ficha en PDF y un vídeo corto.",
