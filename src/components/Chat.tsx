@@ -15,10 +15,14 @@ export default function Chat({
   persona,
   nombre,
   saludo,
+  className,
+  subtitulo,
 }: {
   persona: string;
   nombre: string;
   saludo: string;
+  className?: string;
+  subtitulo?: string;
 }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -55,10 +59,10 @@ export default function Chat({
   }
 
   return (
-    <div className="flex h-[78vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e0e1c] shadow-2xl">
+    <div className={className ?? "flex h-[78vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e0e1c] shadow-2xl"}>
       <div className="border-b border-white/10 bg-[#14142a] px-4 py-3">
         <p className="text-sm font-semibold text-white">{nombre}</p>
-        <p className="text-xs text-gray-400">Asistente virtual · responde en valenciano o castellano</p>
+        <p className="text-xs text-gray-400">{subtitulo ?? "Asistente virtual · responde en valenciano o castellano"}</p>
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4">

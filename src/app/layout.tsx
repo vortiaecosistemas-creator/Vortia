@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import ClientBody from "./ClientBody";
 import Header from "@/components/Header";
+import ChatWidget from "@/components/ChatWidget";
 
 // Mock localStorage for SSR to prevent 500 errors from third-party scripts
 if (typeof window === "undefined") {
@@ -41,6 +42,7 @@ export default function RootLayout({
       <body suppressHydrationWarning className="antialiased font-sans">
         <Header />
         <ClientBody>{children}</ClientBody>
+        <ChatWidget />
       </body>
     </html>
   );

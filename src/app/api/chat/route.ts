@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { DULCE_CALAVERA_PROMPT } from "@/lib/personas";
+import { DULCE_CALAVERA_PROMPT, VEAIA_PROMPT } from "@/lib/personas";
 
 export const runtime = "nodejs";
 
@@ -9,6 +9,7 @@ const MODEL = process.env.CHAT_MODEL || "claude-sonnet-5-5";
 
 const PERSONAS: Record<string, string> = {
   "dulce-calavera": DULCE_CALAVERA_PROMPT,
+  veaia: VEAIA_PROMPT,
 };
 
 const MAX_MESSAGES = 30;
