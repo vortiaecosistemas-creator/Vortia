@@ -169,7 +169,7 @@ export default function Panel() {
       className="min-h-screen px-4 py-6"
       style={{ ...(TEMAS[tema] as CSSProperties), background: "var(--bg)", color: "var(--text)" }}
     >
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-2xl lg:max-w-[1500px]">
         <div className="flex items-center justify-between gap-3">
           <Logo />
           <button
@@ -189,7 +189,7 @@ export default function Panel() {
 
         <section className="mt-6">
           <h2 className={titulo} style={{ color: "var(--muted)" }}>Te esperan</h2>
-          <div className="mt-3 space-y-2">
+          <div className="mt-3 space-y-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
             {PENDIENTES.map((p) => {
               const hecho = tomadas.includes(p.cliente);
               return (
@@ -220,10 +220,10 @@ export default function Panel() {
           </p>
         </section>
 
-        <section className="mt-8 space-y-6">
+        <section className="mt-8 space-y-6 lg:grid lg:grid-cols-3 lg:items-start lg:gap-4 lg:space-y-0 xl:grid-cols-6">
           {SEMANA.map((d) => (
             <div key={d.dia}>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <h2 className={titulo} style={{ color: "var(--muted)" }}>
                   {d.dia} <span className="font-normal opacity-70">{d.fecha}</span>
                 </h2>
@@ -245,7 +245,7 @@ export default function Panel() {
                 <div className="mt-2 space-y-2">
                   {d.citas.map((c) => (
                     <div key={c.hora + c.cliente} className="rounded-xl p-3" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
-                      <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start justify-between gap-3 lg:flex-col-reverse lg:gap-2">
                         <div>
                           <p className="font-semibold">
                             {c.hora} · {c.cliente} <span className="text-xs font-normal" style={{ color: "var(--muted)" }}>({c.duracion})</span>
