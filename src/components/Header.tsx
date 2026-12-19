@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 
 const ENLACES = [
   { href: "/#que-hacemos", t: "Qué hacemos" },
@@ -12,6 +13,9 @@ const ENLACES = [
 
 export default function Header() {
   const [abierto, setAbierto] = useState(false);
+  const pathname = usePathname();
+  // Las páginas de demostración para clientes no muestran el menú de VeaIA.
+  if (pathname?.startsWith("/demo")) return null;
   return (
     <header className="fixed left-0 right-0 top-0 z-50 border-b border-white/10 bg-[#0B0E14]/80 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
