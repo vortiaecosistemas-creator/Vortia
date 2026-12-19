@@ -29,7 +29,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "VeaIA | Ecosistemas de agentes de IA para cualquier negocio",
-  description: "Creamos plataformas y agentes de IA a medida para empresas, servicios y productos: construcción (Clara Obra), concesionarios, restauración e inmobiliarias.",
+  description: "Creamos plataformas y agentes de IA a medida para empresas, servicios y productos: construcción (Clara Obra), concesionarios, restauración, inmobiliarias y servicios con cita.",
 };
 
 export default function RootLayout({

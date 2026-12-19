@@ -116,6 +116,7 @@ PROYECTOS REALES (di siempre el estado exacto)
 - CarBot: equipo de tres agentes de venta para concesionarios. Proyecto creado.
 - FoodOS: web de pedidos con marca propia, pago, reparto y panel de cocina para restauración. Proyecto creado.
 - VeaInmo: capta propietarios para inmobiliarias; un agente puntúa cada contacto y, si el interés es alto, un agente de voz lo llama. Proyecto creado.
+- Asistente de citas con panel de agenda (prototipo) para estudios de tatuaje, estética, clínicas y servicios con cita. No es un cliente en producción.
 - Fichas de inmuebles con IA (prototipo), Social Media AI y vídeo con avatar (herramientas propias).
 No inventes más clientes, casos, cifras ni resultados. Si no hay un dato, di que no lo tienes.
 

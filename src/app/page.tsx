@@ -38,6 +38,12 @@ const PROYECTOS = [
     d: "Web de pedidos con la marca del restaurante, pago, zonas de reparto, panel de cocina con ticket impreso y panel de administración.",
   },
   {
+    sector: "Servicios con cita",
+    nombre: "Asistente de citas con panel de agenda",
+    estado: "Prototipo",
+    d: "Pensado para estudios de tatuaje, estética, clínicas y otros negocios que viven de las citas. Atiende a los clientes, recoge lo que necesitas saber (idea, zona, fotos), propone horas rellenando los huecos, pide una señal con enlace de pago y te avisa cuando tienes que entrar tú. Con un panel de agenda de la semana entera, hecho a la medida del negocio.",
+  },
+  {
     sector: "Inmobiliarias",
     nombre: "VeaInmo, captador de propiedades",
     estado: "Proyecto creado",
@@ -132,6 +138,7 @@ function Contacto() {
         <option>Concesionario</option>
         <option>Restauración</option>
         <option>Inmobiliaria</option>
+        <option>Servicios con cita (tatuaje, estética, clínica)</option>
         <option>Servicios profesionales</option>
         <option>Otro</option>
       </select>
