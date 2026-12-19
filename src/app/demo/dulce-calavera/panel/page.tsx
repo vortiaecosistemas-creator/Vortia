@@ -18,26 +18,71 @@ type Cita = {
   nota?: string;
 };
 
-type Dia = { dia: string; fecha: string; citas: Cita[] };
+type Dia = {
+  dia: string;
+  fecha: string;
+  citas: Cita[];
+  horas: number; // horas ocupadas
+  max: number; // horas de apertura
+  huecos: string[];
+  aviso?: string;
+};
 
 const SEMANA: Dia[] = [
   {
     dia: "Lunes",
     fecha: "21 dic",
+    horas: 4.5,
+    max: 10,
+    huecos: ["12:30 – 16:00", "18:30 – 20:00"],
     citas: [
       { hora: "10:00", cliente: "Lucía M.", motivo: "Rosa con espinas, antebrazo", duracion: "2 h", importe: 180, senal: "pagada", nota: "Primera vez. Trae diseño de referencia." },
       { hora: "16:00", cliente: "Marcos P.", motivo: "Micropigmentación de cejas", duracion: "2 h 30", senal: "pagada" },
     ],
   },
-  { dia: "Martes", fecha: "22 dic", citas: [{ hora: "11:00", cliente: "Irene G.", motivo: "Luna pequeña, tobillo", duracion: "1 h", importe: 90, senal: "pendiente" }] },
-  { dia: "Miércoles", fecha: "23 dic", citas: [] },
+  {
+    dia: "Martes",
+    fecha: "22 dic",
+    horas: 1,
+    max: 10,
+    huecos: ["10:00 – 11:00", "12:00 – 20:00"],
+    aviso: "Día flojo: el asistente ofrecerá estos huecos primero.",
+    citas: [{ hora: "11:00", cliente: "Irene G.", motivo: "Luna pequeña, tobillo", duracion: "1 h", importe: 90, senal: "pendiente" }],
+  },
+  {
+    dia: "Miércoles",
+    fecha: "23 dic",
+    horas: 0,
+    max: 10,
+    huecos: ["10:00 – 20:00"],
+    aviso: "Sin citas: el asistente propondrá este día antes que los demás.",
+    citas: [],
+  },
   {
     dia: "Jueves",
     fecha: "24 dic",
+    horas: 3,
+    max: 10,
+    huecos: ["13:00 – 20:00"],
     citas: [{ hora: "10:00", cliente: "Dani R.", motivo: "Cráneo con flores, costillas", duracion: "3 h", importe: 350, senal: "pagada", nota: "Alérgico al látex: avisar." }],
   },
-  { dia: "Viernes", fecha: "25 dic", citas: [] },
-  { dia: "Sábado", fecha: "26 dic", citas: [{ hora: "10:00", cliente: "Sara L.", motivo: "Retrato de mascota, brazo", duracion: "3 h", importe: 300, senal: "sin" }] },
+  {
+    dia: "Viernes",
+    fecha: "25 dic",
+    horas: 0,
+    max: 10,
+    huecos: ["10:00 – 20:00"],
+    aviso: "Festivo: puedes bloquearlo para que el asistente no lo ofrezca.",
+    citas: [],
+  },
+  {
+    dia: "Sábado",
+    fecha: "26 dic",
+    horas: 3,
+    max: 4,
+    huecos: ["13:00 – 14:00"],
+    citas: [{ hora: "10:00", cliente: "Sara L.", motivo: "Retrato de mascota, brazo", duracion: "3 h", importe: 300, senal: "sin" }],
+  },
 ];
 
 const PENDIENTES = [
@@ -178,11 +223,24 @@ export default function Panel() {
         <section className="mt-8 space-y-6">
           {SEMANA.map((d) => (
             <div key={d.dia}>
-              <h2 className={titulo} style={{ color: "var(--muted)" }}>
-                {d.dia} <span className="font-normal opacity-70">{d.fecha}</span>
-              </h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className={titulo} style={{ color: "var(--muted)" }}>
+                  {d.dia} <span className="font-normal opacity-70">{d.fecha}</span>
+                </h2>
+                <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
+                  <span>{d.horas} h de {d.max} h</span>
+                  <span className="h-1.5 w-16 overflow-hidden rounded-full" style={{ background: "var(--neutralbg)" }}>
+                    <span className="block h-full rounded-full" style={{ width: `${Math.min(100, (d.horas / d.max) * 100)}%`, background: "var(--accent)" }} />
+                  </span>
+                </div>
+              </div>
+              {d.aviso && (
+                <p className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>
+                  ◔ {d.aviso}
+                </p>
+              )}
               {d.citas.length === 0 ? (
-                <p className="mt-2 rounded-xl p-3 text-sm" style={{ border: "1px solid var(--line)", color: "var(--muted)" }}>Libre</p>
+                <p className="mt-2 rounded-xl p-3 text-sm" style={{ border: "1px dashed var(--line)", color: "var(--muted)" }}>Libre</p>
               ) : (
                 <div className="mt-2 space-y-2">
                   {d.citas.map((c) => (
@@ -210,6 +268,14 @@ export default function Panel() {
                     </div>
                   ))}
                 </div>
+              )}
+              {d.huecos.length > 0 && (
+                <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: "var(--muted)" }}>
+                  Huecos libres:
+                  {d.huecos.map((h) => (
+                    <span key={h} className="rounded-full px-2 py-1" style={{ border: "1px dashed var(--accent)", color: "var(--text)" }}>{h}</span>
+                  ))}
+                </p>
               )}
             </div>
           ))}
