@@ -69,7 +69,7 @@ export async function POST(req: Request) {
       "x-api-key": API_KEY,
       "anthropic-version": "2023-06-01",
     },
-    body: JSON.stringify({ model: MODEL, max_tokens: 700, system, messages }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 1200, system, messages }),
   });
 
   if (!res.ok) {
