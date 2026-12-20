@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Cinzel } from "next/font/google";
 
 // Prototipo privado del panel de Amparo. Todos los datos son de ejemplo y no se guarda nada.
@@ -26,8 +26,10 @@ type Dia = {
   max: number; // horas de apertura
   huecos: string[];
   aviso?: string;
+  cerrado?: boolean;
 };
 
+// Semana de ejemplo escrita a mano (21–26 de diciembre de 2026).
 const SEMANA: Dia[] = [
   {
     dia: "Lunes",
@@ -92,6 +94,115 @@ const PENDIENTES = [
 
 const IVA = 0.21;
 
+const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const MESES_ABR = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+// ---- Datos de ejemplo para cualquier otro día (siempre los mismos para el mismo día) ----
+
+const NOMBRES = ["Noa B.", "Hugo S.", "Elena R.", "Pau M.", "Marta C.", "Iván G.", "Laia F.", "Álex T.", "Carla D.", "Rubén V."];
+const MOTIVOS: { motivo: string; h: number; importe?: number }[] = [
+  { motivo: "Luna pequeña, tobillo", h: 1, importe: 90 },
+  { motivo: "Rosa con espinas, antebrazo", h: 2, importe: 180 },
+  { motivo: "Micropigmentación de cejas", h: 2.5 },
+  { motivo: "Cráneo con flores, costillas", h: 3, importe: 350 },
+  { motivo: "Piercing en la oreja", h: 1, importe: 40 },
+  { motivo: "Retrato de mascota, brazo", h: 3, importe: 300 },
+];
+const FESTIVOS = ["12-25", "1-1", "1-6", "5-1", "8-15", "10-12", "11-1", "12-6", "12-8"];
+
+function mulberry(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function fmtH(h: number) {
+  return `${String(Math.floor(h)).padStart(2, "0")}:${h % 1 ? "30" : "00"}`;
+}
+
+function durTxt(h: number) {
+  return h === 2.5 ? "2 h 30" : `${h} h`;
+}
+
+function addDays(d: Date, n: number) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+}
+
+function lunesDe(d: Date) {
+  return addDays(d, -((d.getDay() + 6) % 7));
+}
+
+function genDia(date: Date): Dia {
+  const nombre = DIAS[(date.getDay() + 6) % 7];
+  const fecha = `${date.getDate()} ${MESES_ABR[date.getMonth()]}`;
+  const esDomingo = date.getDay() === 0;
+  const esFestivo = FESTIVOS.includes(`${date.getMonth() + 1}-${date.getDate()}`);
+  if (esDomingo || esFestivo) {
+    return { dia: nombre, fecha, citas: [], horas: 0, max: 0, huecos: [], cerrado: true, aviso: esFestivo ? "Festivo: cerrado." : undefined };
+  }
+  const sabado = date.getDay() === 6;
+  const open = 10;
+  const close = sabado ? 14 : 20;
+  const rnd = mulberry(date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate());
+  const r = rnd();
+  let n = r < 0.2 ? 0 : r < 0.5 ? 1 : r < 0.8 ? 2 : 3;
+  if (sabado) n = Math.min(n, 2);
+  const citas: Cita[] = [];
+  const ocupado: [number, number][] = [];
+  let cursor = open + Math.floor(rnd() * 2);
+  for (let i = 0; i < n; i++) {
+    const m = MOTIVOS[Math.floor(rnd() * MOTIVOS.length)];
+    if (cursor + m.h > close) break;
+    const s = rnd();
+    citas.push({
+      hora: fmtH(cursor),
+      cliente: NOMBRES[Math.floor(rnd() * NOMBRES.length)],
+      motivo: m.motivo,
+      duracion: durTxt(m.h),
+      importe: m.importe,
+      senal: s < 0.55 ? "pagada" : s < 0.8 ? "pendiente" : "sin",
+    });
+    ocupado.push([cursor, cursor + m.h]);
+    cursor = cursor + m.h + 1 + Math.floor(rnd() * 2);
+  }
+  const horas = ocupado.reduce((acc, [a, b]) => acc + (b - a), 0);
+  const huecos: string[] = [];
+  let desde = open;
+  for (const [a, b] of ocupado) {
+    if (a - desde >= 1) huecos.push(`${fmtH(desde)} – ${fmtH(a)}`);
+    desde = b;
+  }
+  if (close - desde >= 1) huecos.push(`${fmtH(desde)} – ${fmtH(close)}`);
+  const aviso =
+    horas === 0
+      ? "Sin citas: el asistente propondrá este día antes que los demás."
+      : horas <= 1.5
+        ? "Día flojo: el asistente ofrecerá estos huecos primero."
+        : undefined;
+  return { dia: nombre, fecha, citas, horas, max: close - open, huecos, aviso };
+}
+
+function diaDe(date: Date): Dia {
+  if (date.getFullYear() === 2026 && date.getMonth() === 11 && date.getDate() >= 21 && date.getDate() <= 26) {
+    return SEMANA[date.getDate() - 21];
+  }
+  return genDia(date);
+}
+
+function etiquetaSemana(lunes: Date) {
+  const fin = addDays(lunes, 5);
+  if (lunes.getMonth() === fin.getMonth()) {
+    return `${lunes.getDate()} – ${fin.getDate()} de ${MESES[lunes.getMonth()].toLowerCase()} de ${fin.getFullYear()}`;
+  }
+  return `${lunes.getDate()} ${MESES_ABR[lunes.getMonth()]} – ${fin.getDate()} ${MESES_ABR[fin.getMonth()]} ${fin.getFullYear()}`;
+}
+
 const TEMAS = {
   oscuro: {
     "--bg": "#0d0a0b",
@@ -146,8 +257,92 @@ function Logo() {
   );
 }
 
+function DiaColumna({ d, titulo, onCobrar }: { d: Dia; titulo: string; onCobrar: (c: Cita) => void }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 className={titulo} style={{ color: "var(--muted)" }}>
+          {d.dia} <span className="font-normal opacity-70">{d.fecha}</span>
+        </h2>
+        {!d.cerrado && (
+          <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
+            <span>{d.horas} h de {d.max} h</span>
+            <span className="h-1.5 w-16 overflow-hidden rounded-full" style={{ background: "var(--neutralbg)" }}>
+              <span className="block h-full rounded-full" style={{ width: `${Math.min(100, (d.horas / d.max) * 100)}%`, background: "var(--accent)" }} />
+            </span>
+          </div>
+        )}
+      </div>
+      {d.aviso && (
+        <p className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>
+          ◔ {d.aviso}
+        </p>
+      )}
+      {d.citas.length === 0 ? (
+        <p className="mt-2 rounded-xl p-3 text-sm" style={{ border: "1px dashed var(--line)", color: "var(--muted)" }}>
+          {d.cerrado ? "Cerrado" : "Libre"}
+        </p>
+      ) : (
+        <div className="mt-2 space-y-2">
+          {d.citas.map((c) => (
+            <div key={c.hora + c.cliente} className="rounded-xl p-3" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
+              <div className="flex items-start justify-between gap-3 lg:flex-col-reverse lg:gap-2">
+                <div>
+                  <p className="font-semibold">
+                    {c.hora} · {c.cliente} <span className="text-xs font-normal" style={{ color: "var(--muted)" }}>({c.duracion})</span>
+                  </p>
+                  <p className="text-sm" style={{ color: "var(--muted)" }}>
+                    {c.motivo}
+                    {c.importe ? ` · ${euros(c.importe)}` : ""}
+                  </p>
+                  {c.nota && <p className="mt-1 text-xs" style={{ color: "var(--warn)" }}>⚠ {c.nota}</p>}
+                </div>
+                <span className="shrink-0 rounded-full px-2 py-1 text-xs" style={senalEstilo[c.senal]}>{senalTexto[c.senal]}</span>
+              </div>
+              <button
+                onClick={() => onCobrar(c)}
+                className="mt-3 rounded-lg px-4 py-1.5 text-sm font-semibold"
+                style={{ border: "1px solid var(--accent)", color: "var(--text)" }}
+              >
+                Cobrar
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {d.huecos.length > 0 && (
+        <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: "var(--muted)" }}>
+          Huecos libres:
+          {d.huecos.map((h) => (
+            <span key={h} className="rounded-full px-2 py-1" style={{ border: "1px dashed var(--accent)", color: "var(--text)" }}>{h}</span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function mezcla(ratio: number, tope: number, base: string) {
+  return `color-mix(in srgb, var(--accent) ${Math.round(Math.min(1, ratio) * tope)}%, ${base})`;
+}
+
+type Vista = "semana" | "mes" | "año";
+
 export default function Panel() {
+  const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
   const [tema, setTema] = useState<"oscuro" | "claro">("oscuro");
+  const [vista, setVista] = useState<Vista>("semana");
+  useEffect(() => {
+    if (!q) return;
+    if (q.get("tema") === "claro") setTema("claro");
+    const v = q.get("vista");
+    if (v === "mes" || v === "año") setVista(v);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [lunes, setLunes] = useState<Date>(new Date(2026, 11, 21));
+  const [mes, setMes] = useState({ y: 2026, m: 11 });
+  const [anio, setAnio] = useState(2026);
+  const [diaSel, setDiaSel] = useState<Date | null>(null);
   const [cobrando, setCobrando] = useState<Cita | null>(null);
   const [importe, setImporte] = useState("");
   const [enviado, setEnviado] = useState(false);
@@ -163,6 +358,33 @@ export default function Panel() {
   }
 
   const titulo = `${cinzel.className} text-xs font-bold uppercase tracking-[0.25em]`;
+
+  // Navegación
+  function mover(delta: number) {
+    if (vista === "semana") setLunes((l) => addDays(l, delta * 7));
+    else if (vista === "mes") {
+      setDiaSel(null);
+      setMes((x) => {
+        const f = new Date(x.y, x.m + delta, 1);
+        return { y: f.getFullYear(), m: f.getMonth() };
+      });
+    } else setAnio((a) => a + delta);
+  }
+
+  const semanaDias = Array.from({ length: 6 }, (_, i) => diaDe(addDays(lunes, i)));
+
+  const primero = new Date(mes.y, mes.m, 1);
+  const offset = (primero.getDay() + 6) % 7;
+  const nDias = new Date(mes.y, mes.m + 1, 0).getDate();
+  const celdas: (Date | null)[] = [
+    ...Array.from({ length: offset }, () => null),
+    ...Array.from({ length: nDias }, (_, i) => new Date(mes.y, mes.m, i + 1)),
+  ];
+  while (celdas.length % 7 !== 0) celdas.push(null);
+
+  const etiqueta =
+    vista === "semana" ? etiquetaSemana(lunes) : vista === "mes" ? `${MESES[mes.m]} ${mes.y}` : `${anio}`;
+  const tituloVista = vista === "semana" ? "Tu semana" : vista === "mes" ? "Tu mes" : "Tu año";
 
   return (
     <main
@@ -182,10 +404,46 @@ export default function Panel() {
           </button>
         </div>
 
-        <h1 className={`${cinzel.className} mt-6 text-3xl font-bold`}>Tu semana</h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          21 – 26 de diciembre. Todo lo que necesitas ver, sin abrir nada.
-        </p>
+        <h1 className={`${cinzel.className} mt-6 text-3xl font-bold`}>{tituloVista}</h1>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex gap-1 rounded-full p-1" style={{ background: "var(--neutralbg)" }} role="tablist" aria-label="Vista del calendario">
+            {(["semana", "mes", "año"] as Vista[]).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={vista === v}
+                onClick={() => {
+                  setVista(v);
+                  setDiaSel(null);
+                }}
+                className="rounded-full px-4 py-1.5 text-sm font-semibold capitalize"
+                style={vista === v ? { background: "var(--accent)", color: "var(--accent-text)" } : { color: "var(--muted)" }}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => mover(-1)}
+              aria-label="Anterior"
+              className="h-9 w-9 rounded-full text-lg"
+              style={{ border: "1px solid var(--line)" }}
+            >
+              ‹
+            </button>
+            <span className="min-w-[10rem] text-center text-sm font-semibold">{etiqueta}</span>
+            <button
+              onClick={() => mover(1)}
+              aria-label="Siguiente"
+              className="h-9 w-9 rounded-full text-lg"
+              style={{ border: "1px solid var(--line)" }}
+            >
+              ›
+            </button>
+          </div>
+        </div>
 
         <section className="mt-6">
           <h2 className={titulo} style={{ color: "var(--muted)" }}>Te esperan</h2>
@@ -216,70 +474,130 @@ export default function Panel() {
             })}
           </div>
           <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
-            Cuando pulsas «Entrar yo» (o escribes tu palabra clave en WhatsApp), el asistente se calla y contestas tú. Cuando termines, lo vuelves a activar.
+            Cuando pulsas «Entrar yo» (o escribes tu palabra clave en WhatsApp o Instagram), el asistente se calla y contestas tú. Cuando termines, lo vuelves a activar.
           </p>
         </section>
 
-        <section className="mt-8 space-y-6 lg:grid lg:grid-cols-3 lg:items-start lg:gap-4 lg:space-y-0 xl:grid-cols-6">
-          {SEMANA.map((d) => (
-            <div key={d.dia}>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <h2 className={titulo} style={{ color: "var(--muted)" }}>
-                  {d.dia} <span className="font-normal opacity-70">{d.fecha}</span>
-                </h2>
-                <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
-                  <span>{d.horas} h de {d.max} h</span>
-                  <span className="h-1.5 w-16 overflow-hidden rounded-full" style={{ background: "var(--neutralbg)" }}>
-                    <span className="block h-full rounded-full" style={{ width: `${Math.min(100, (d.horas / d.max) * 100)}%`, background: "var(--accent)" }} />
-                  </span>
-                </div>
-              </div>
-              {d.aviso && (
-                <p className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>
-                  ◔ {d.aviso}
+        {vista === "semana" && (
+          <section className="mt-8 space-y-6 lg:grid lg:grid-cols-3 lg:items-start lg:gap-4 lg:space-y-0 xl:grid-cols-6">
+            {semanaDias.map((d) => (
+              <DiaColumna key={d.dia + d.fecha} d={d} titulo={titulo} onCobrar={abrirCobro} />
+            ))}
+          </section>
+        )}
+
+        {vista === "mes" && (
+          <section className="mt-8">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+              {DIAS.map((n) => (
+                <p key={n} className={`${titulo} pb-1 text-center`} style={{ color: "var(--muted)" }}>
+                  {n.slice(0, 3)}
                 </p>
-              )}
-              {d.citas.length === 0 ? (
-                <p className="mt-2 rounded-xl p-3 text-sm" style={{ border: "1px dashed var(--line)", color: "var(--muted)" }}>Libre</p>
-              ) : (
-                <div className="mt-2 space-y-2">
-                  {d.citas.map((c) => (
-                    <div key={c.hora + c.cliente} className="rounded-xl p-3" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
-                      <div className="flex items-start justify-between gap-3 lg:flex-col-reverse lg:gap-2">
-                        <div>
-                          <p className="font-semibold">
-                            {c.hora} · {c.cliente} <span className="text-xs font-normal" style={{ color: "var(--muted)" }}>({c.duracion})</span>
-                          </p>
-                          <p className="text-sm" style={{ color: "var(--muted)" }}>
-                            {c.motivo}
-                            {c.importe ? ` · ${euros(c.importe)}` : ""}
-                          </p>
-                          {c.nota && <p className="mt-1 text-xs" style={{ color: "var(--warn)" }}>⚠ {c.nota}</p>}
-                        </div>
-                        <span className="shrink-0 rounded-full px-2 py-1 text-xs" style={senalEstilo[c.senal]}>{senalTexto[c.senal]}</span>
-                      </div>
-                      <button
-                        onClick={() => abrirCobro(c)}
-                        className="mt-3 rounded-lg px-4 py-1.5 text-sm font-semibold"
-                        style={{ border: "1px solid var(--accent)", color: "var(--text)" }}
-                      >
-                        Cobrar
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {d.huecos.length > 0 && (
-                <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: "var(--muted)" }}>
-                  Huecos libres:
-                  {d.huecos.map((h) => (
-                    <span key={h} className="rounded-full px-2 py-1" style={{ border: "1px dashed var(--accent)", color: "var(--text)" }}>{h}</span>
-                  ))}
-                </p>
-              )}
+              ))}
+              {celdas.map((f, i) => {
+                if (!f) return <div key={i} />;
+                const d = diaDe(f);
+                const sel = diaSel && diaSel.getTime() === f.getTime();
+                const ratio = d.max ? d.horas / d.max : 0;
+                return (
+                  <button
+                    key={i}
+                    onClick={() => setDiaSel(f)}
+                    className="min-h-[3.75rem] rounded-lg p-1.5 text-left sm:min-h-[5.5rem] sm:p-2"
+                    style={{
+                      background: d.cerrado ? "var(--neutralbg)" : mezcla(ratio, 40, "var(--card)"),
+                      border: sel ? "2px solid var(--accent)" : "1px solid var(--line)",
+                      opacity: d.cerrado ? 0.6 : 1,
+                    }}
+                    aria-label={`${d.dia} ${d.fecha}: ${d.cerrado ? "cerrado" : `${d.citas.length} citas`}`}
+                  >
+                    <span className="text-sm font-bold">{f.getDate()}</span>
+                    {d.cerrado ? (
+                      <span className="mt-1 block text-[10px] sm:text-xs" style={{ color: "var(--muted)" }}>Cerrado</span>
+                    ) : (
+                      <>
+                        <span className="mt-1 block text-[10px] sm:text-xs" style={{ color: "var(--muted)" }}>
+                          {d.citas.length === 0 ? "Libre" : `${d.citas.length} ${d.citas.length === 1 ? "cita" : "citas"}`}
+                        </span>
+                        <span className="mt-1 hidden h-1 overflow-hidden rounded-full sm:block" style={{ background: "var(--neutralbg)" }}>
+                          <span className="block h-full rounded-full" style={{ width: `${Math.min(100, ratio * 100)}%`, background: "var(--accent)" }} />
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          ))}
-        </section>
+            <p className="mt-3 text-xs" style={{ color: "var(--muted)" }}>
+              Cuanto más oscuro el día, más cargado va. Los días casi vacíos son los que el asistente ofrece primero.
+            </p>
+            {diaSel ? (
+              <div className="mt-6 max-w-md">
+                <DiaColumna d={diaDe(diaSel)} titulo={titulo} onCobrar={abrirCobro} />
+                <button
+                  onClick={() => {
+                    setLunes(lunesDe(diaSel));
+                    setVista("semana");
+                    setDiaSel(null);
+                  }}
+                  className="mt-4 rounded-lg px-4 py-2 text-sm font-semibold"
+                  style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+                >
+                  Ver su semana
+                </button>
+              </div>
+            ) : (
+              <p className="mt-6 text-sm" style={{ color: "var(--muted)" }}>Pulsa un día para ver sus citas y huecos.</p>
+            )}
+          </section>
+        )}
+
+        {vista === "año" && (
+          <section className="mt-8">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+              {MESES.map((nombre, m) => {
+                const total = new Date(anio, m + 1, 0).getDate();
+                const first = new Date(anio, m, 1);
+                const off = (first.getDay() + 6) % 7;
+                const dias = Array.from({ length: total }, (_, i) => diaDe(new Date(anio, m, i + 1)));
+                const citasMes = dias.reduce((acc, d) => acc + d.citas.length, 0);
+                return (
+                  <button
+                    key={nombre}
+                    onClick={() => {
+                      setMes({ y: anio, m });
+                      setDiaSel(null);
+                      setVista("mes");
+                    }}
+                    className="flex flex-col justify-start rounded-xl p-3 text-left"
+                    style={{ border: "1px solid var(--line)", background: "var(--card)" }}
+                    aria-label={`Abrir ${nombre} ${anio}`}
+                  >
+                    <p className={`${titulo} flex items-baseline justify-between`} style={{ color: "var(--text)" }}>
+                      {nombre}
+                      <span className="text-[10px] font-normal normal-case tracking-normal" style={{ color: "var(--muted)" }}>
+                        {citasMes} citas
+                      </span>
+                    </p>
+                    <div className="mt-2 grid grid-cols-7 gap-[3px]">
+                      {Array.from({ length: off }, (_, i) => <span key={"o" + i} />)}
+                      {dias.map((d, i) => (
+                        <span
+                          key={i}
+                          className="aspect-square rounded-[3px]"
+                          style={{ background: d.cerrado ? "var(--neutralbg)" : mezcla(d.max ? d.horas / d.max : 0, 85, "var(--neutralbg)") }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-xs" style={{ color: "var(--muted)" }}>
+              Cada cuadrado es un día: cuanto más oscuro, más cargado. Pulsa un mes para abrirlo.
+            </p>
+          </section>
+        )}
 
         <p className="mt-8 text-center text-xs" style={{ color: "var(--muted)" }}>
           Prototipo de VeaIA con datos inventados. No se guarda nada ni se envía ningún cobro real.
