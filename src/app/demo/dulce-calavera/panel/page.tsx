@@ -91,13 +91,15 @@ const SIN_RESPUESTA = [
   {
     cliente: "Nerea P.",
     resumen: "Le pasaste el presupuesto de una pieza en el antebrazo y no ha vuelto a contestar.",
-    hace: "hace 2 días",
+    hace: "hace 1 día y 6 h",
+    faltan: 18,
     mensaje: "Hola Nerea, teníamos la conversación pendiente. ¿Sigues interesada en el tatuaje? Si quieres, miramos otro tamaño u otra fecha 😊",
   },
   {
     cliente: "Joan R.",
     resumen: "Pidió el jueves a las 17:00 pero no dio su nombre ni pagó la señal. El hueco sigue libre.",
-    hace: "hace 3 días",
+    hace: "hace 1 día y 20 h",
+    faltan: 4,
     mensaje: "Hola Joan, me quedé con ganas de cerrar tu cita. ¿Te sigue encajando el jueves por la tarde? Si no, buscamos otro día 😊",
   },
 ];
@@ -660,7 +662,14 @@ function RejillaSemana({
                       }}
                     >
                       <p className="text-[11px] font-semibold leading-tight">{fmtH(c.ini)} – {fmtH(c.ini + c.dur)}</p>
-                      <p className="text-xs font-semibold leading-tight">{c.cliente}</p>
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="truncate text-xs font-semibold leading-tight">{c.cliente}</p>
+                        {c.dur < 1.5 && (
+                          <button onClick={() => onCobrar(c)} className="shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold" style={{ border: "1px solid var(--accent)", color: "var(--text)" }}>
+                            Cobrar
+                          </button>
+                        )}
+                      </div>
                       {c.dur >= 1.5 && (
                         <p className="mt-0.5 text-[11px] leading-tight" style={{ color: "var(--muted)" }}>
                           {c.motivo}
@@ -697,7 +706,9 @@ export default function Panel() {
   const [importe, setImporte] = useState("");
   const [enviado, setEnviado] = useState(false);
   const [tomadas, setTomadas] = useState<string[]>([]);
-  const [recordados, setRecordados] = useState<string[]>([]);
+  // estado de cada recordatorio: programado (se envía solo a las 48 h), enviado o dejado
+  const [recEstado, setRecEstado] = useState<Record<string, "prog" | "enviado">>({});
+  const [progManual, setProgManual] = useState<string[]>([]);
   const [descartados, setDescartados] = useState<string[]>([]);
   const [reservasAuto, setReservasAuto] = useState(true);
   const [recordatorioAuto, setRecordatorioAuto] = useState(true);
@@ -1139,7 +1150,8 @@ export default function Panel() {
                 <h2 className={titulo} style={{ color: "var(--muted)" }}>Sin respuesta</h2>
                 <div className="mt-3 space-y-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
                   {SIN_RESPUESTA.filter((s) => !descartados.includes(s.cliente)).map((s) => {
-                    const hecho = recordados.includes(s.cliente);
+                    const estado = recEstado[s.cliente] ?? (recordatorioAuto || progManual.includes(s.cliente) ? "prog" : undefined);
+                    const poner = (e: "prog" | "enviado") => setRecEstado((r) => ({ ...r, [s.cliente]: e }));
                     return (
                       <div key={s.cliente} className="rounded-xl p-3" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
                         <p className="font-semibold">
@@ -1148,16 +1160,30 @@ export default function Panel() {
                         <p className="text-sm" style={{ color: "var(--muted)" }}>{s.resumen}</p>
                         <p className="mt-2 rounded-lg px-3 py-2 text-sm italic" style={{ background: "var(--neutralbg)" }}>«{s.mensaje}»</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {hecho ? (
-                            <span className="rounded-lg px-3 py-1.5 text-sm font-semibold" style={{ background: "var(--okbg)", color: "var(--ok)" }}>✓ Recordatorio enviado</span>
+                          {estado === "enviado" ? (
+                            <span className="rounded-lg px-3 py-1.5 text-sm font-semibold" style={{ background: "var(--okbg)", color: "var(--ok)" }}>✓ Enviado</span>
                           ) : (
                             <>
-                              <button onClick={() => setRecordados((r) => [...r, s.cliente])} className="rounded-lg px-3 py-1.5 text-sm font-semibold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
-                                Enviar recordatorio
+                              {estado === "prog" ? (
+                                <span className="rounded-lg px-3 py-1.5 text-sm font-semibold" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>
+                                  ⏱ Programado · se envía solo en {s.faltan} h (a las 48 h)
+                                </span>
+                              ) : (
+                                <button onClick={() => setProgManual((p) => [...p, s.cliente])} className="rounded-lg px-3 py-1.5 text-sm font-semibold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
+                                  Enviar automático a las 48 h
+                                </button>
+                              )}
+                              <button onClick={() => poner("enviado")} className="rounded-lg px-3 py-1.5 text-sm" style={{ border: "1px solid var(--accent)", color: "var(--text)" }}>
+                                Enviar ahora
                               </button>
                               <button onClick={() => setDescartados((r) => [...r, s.cliente])} className="rounded-lg px-3 py-1.5 text-sm" style={{ border: "1px solid var(--line)", color: "var(--muted)" }}>
                                 Dejarlo
                               </button>
+                              {estado === "prog" && (
+                                <button onClick={() => poner("enviado")} className="ml-auto text-xs underline" style={{ color: "var(--muted)" }}>
+                                  Demo: ver qué pasa a las 48 h
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -1167,8 +1193,8 @@ export default function Panel() {
                 </div>
                 <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
                   {recordatorioAuto
-                    ? "El asistente envía este recordatorio solo, una vez, a los 2 días de silencio (sobre todo después de dar el presupuesto). Aquí lo ves antes o puedes mandarlo tú."
-                    : "El recordatorio automático está desactivado: aquí te aparecen los chats parados para que decidas tú."}
+                    ? "No tienes que hacer nada: el asistente envía este recordatorio solo, una vez, a las 48 h de silencio (sobre todo después de dar el presupuesto), y entonces pasa a «Enviado». Si prefieres, puedes mandarlo ya o dejarlo."
+                    : "El recordatorio automático está desactivado: aquí te aparecen los chats parados para que lo programes, lo envíes ahora o lo dejes."}
                 </p>
               </>
             )}
