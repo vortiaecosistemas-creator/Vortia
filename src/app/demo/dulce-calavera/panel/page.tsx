@@ -539,6 +539,153 @@ function Rejilla({
   );
 }
 
+function RejillaSemana({
+  dias,
+  onSlot,
+  onCobrar,
+  onAbrir,
+  onQuitarBloqueo,
+}: {
+  dias: Dia[];
+  onSlot: (date: Date, t: number) => void;
+  onCobrar: (c: Cita) => void;
+  onAbrir: (date: Date) => void;
+  onQuitarBloqueo: (date: Date, id: string) => void;
+}) {
+  const abiertos = dias.filter((d) => !d.cerrado);
+  const abre = Math.min(...(abiertos.length ? abiertos : dias).map((d) => d.abre));
+  const cierra = Math.max(...(abiertos.length ? abiertos : dias).map((d) => d.cierra));
+  const alto = (cierra - abre) * HH;
+  const horas: number[] = [];
+  for (let h = abre; h < cierra; h++) horas.push(h);
+  const medias: number[] = [];
+  for (let t = abre; t < cierra; t += 0.5) medias.push(t);
+  const cab = { border: "1px solid var(--line)", background: "var(--card)" } as const;
+  return (
+    <div className="overflow-x-auto">
+      <div style={{ minWidth: 860 }}>
+        <div className="grid" style={{ gridTemplateColumns: "48px repeat(6, minmax(0, 1fr))", gap: 4 }}>
+          <div />
+          {dias.map((d) => (
+            <button
+              key={key(d.date)}
+              onClick={() => onAbrir(d.date)}
+              className="rounded-lg px-2 py-2 text-center"
+              style={cab}
+              aria-label={`Abrir el día ${d.dia} ${d.fecha}`}
+            >
+              <span className="block text-[11px] font-semibold uppercase tracking-widest" style={{ color: "var(--muted)" }}>{d.dia}</span>
+              <span className="block text-sm font-bold">{d.fecha}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-1 grid" style={{ gridTemplateColumns: "48px repeat(6, minmax(0, 1fr))", gap: 4 }}>
+          <div className="relative" style={{ height: alto }}>
+            {horas.map((h) => (
+              <span key={h} className="absolute left-0 text-xs font-semibold" style={{ top: (h - abre) * HH + 4, color: "var(--muted)" }}>
+                {fmtH(h)}
+              </span>
+            ))}
+          </div>
+          {dias.map((d) => (
+            <div
+              key={key(d.date)}
+              className="relative select-none overflow-hidden"
+              style={{ height: alto, border: "1px solid var(--line)", borderRadius: 10, background: "var(--card)" }}
+            >
+              {horas.map((h) => (
+                <div
+                  key={h}
+                  className="absolute left-0 right-0"
+                  style={{ top: (h - abre) * HH, height: HH, borderTop: h === abre ? "none" : "1px solid var(--line)" }}
+                >
+                  <span className="absolute left-0 right-0" style={{ top: HH / 2, borderTop: "1px dotted var(--line)" }} />
+                </div>
+              ))}
+              {d.cerrado ? (
+                <div
+                  className="absolute inset-0 flex items-center justify-center text-xs"
+                  style={{ color: "var(--muted)", background: "repeating-linear-gradient(45deg, var(--neutralbg), var(--neutralbg) 8px, transparent 8px, transparent 16px)" }}
+                >
+                  Cerrado
+                </div>
+              ) : (
+                <>
+                  {medias
+                    .filter((t) => t >= d.abre && t < d.cierra)
+                    .map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => onSlot(d.date, t)}
+                        aria-label={`Apuntar o bloquear el ${d.dia} a las ${fmtH(t)}`}
+                        className="absolute left-0 right-0 text-[10px] opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+                        style={{ top: (t - abre) * HH, height: HH / 2, background: "var(--neutralbg)", color: "var(--muted)" }}
+                      >
+                        + {fmtH(t)}
+                      </button>
+                    ))}
+                  {d.bloqueos.map((b) => (
+                    <div
+                      key={b.id}
+                      className="absolute z-10 flex flex-col justify-center rounded-md px-1.5 text-[11px]"
+                      style={{
+                        left: 3,
+                        right: 3,
+                        top: (b.ini - abre) * HH + 1,
+                        height: (b.fin - b.ini) * HH - 2,
+                        border: "1px dashed var(--muted)",
+                        color: "var(--muted)",
+                        background: "repeating-linear-gradient(45deg, var(--neutralbg), var(--neutralbg) 8px, transparent 8px, transparent 16px)",
+                      }}
+                    >
+                      <span>Bloqueado</span>
+                      <span>{fmtH(b.ini)}–{fmtH(b.fin)}</span>
+                      <button onClick={() => onQuitarBloqueo(d.date, b.id)} className="mt-0.5 self-start rounded px-1.5 py-0.5" style={{ border: "1px solid var(--line)", color: "var(--text)" }}>
+                        Quitar
+                      </button>
+                    </div>
+                  ))}
+                  {d.citas.map((c) => (
+                    <div
+                      key={c.id}
+                      className="absolute z-10 overflow-hidden rounded-md px-1.5 py-1"
+                      style={{
+                        left: 3,
+                        right: 3,
+                        top: (c.ini - abre) * HH + 1,
+                        height: c.dur * HH - 2,
+                        background: "var(--card2)",
+                        border: "1px solid var(--accent)",
+                        borderLeft: "4px solid var(--accent)",
+                      }}
+                    >
+                      <p className="text-[11px] font-semibold leading-tight">{fmtH(c.ini)} – {fmtH(c.ini + c.dur)}</p>
+                      <p className="text-xs font-semibold leading-tight">{c.cliente}</p>
+                      {c.dur >= 1.5 && (
+                        <p className="mt-0.5 text-[11px] leading-tight" style={{ color: "var(--muted)" }}>
+                          {c.motivo}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-[10px]" style={{ color: c.senal > 0 ? "var(--ok)" : "var(--muted)" }}>
+                        {c.senal > 0 ? `Señal pagada · ${c.senal} €` : "Cita manual"}
+                      </p>
+                      {c.dur >= 1.5 && (
+                        <button onClick={() => onCobrar(c)} className="mt-1 rounded px-2 py-0.5 text-[11px] font-semibold" style={{ border: "1px solid var(--accent)", color: "var(--text)" }}>
+                          Cobrar
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Panel() {
   const [tema, setTema] = useState<"oscuro" | "claro">("oscuro");
   const [vista, setVista] = useState<Vista>("semana");
@@ -857,10 +1004,27 @@ export default function Panel() {
         )}
 
         {vista === "semana" && (
-          <section className="mt-8 space-y-6 lg:grid lg:grid-cols-3 lg:items-start lg:gap-4 lg:space-y-0 xl:grid-cols-6">
-            {semanaDias.map((d) => (
-              <DiaColumna key={key(d.date)} d={d} titulo={titulo} onCobrar={abrirCobro} onAbrir={() => irA("día", d.date)} onQuitarCita={quitarCita} />
-            ))}
+          <section className="mt-8">
+            <RejillaSemana
+              dias={semanaDias}
+              onSlot={abrirSlot}
+              onCobrar={abrirCobro}
+              onAbrir={(date) => irA("día", date)}
+              onQuitarBloqueo={quitarBloqueo}
+            />
+            <div className="mt-4 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3" style={{ color: "var(--muted)" }}>
+              {semanaDias
+                .filter((d) => !d.cerrado && d.huecos.length > 0)
+                .map((d) => (
+                  <p key={key(d.date)}>
+                    <span className="font-semibold" style={{ color: "var(--text)" }}>{d.dia} {d.fecha}</span> · huecos:{" "}
+                    {d.huecos.map(([a, b]) => `${fmtH(a)}–${fmtH(b)}`).join(", ")}
+                  </p>
+                ))}
+            </div>
+            <p className="mt-3 text-xs" style={{ color: "var(--muted)" }}>
+              Pulsa el título de un día para abrirlo, o una hora libre para apuntar una cita a mano o bloquear.
+            </p>
           </section>
         )}
 
