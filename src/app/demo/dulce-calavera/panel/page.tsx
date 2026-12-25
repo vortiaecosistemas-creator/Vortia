@@ -721,6 +721,25 @@ export default function Panel() {
   const [fMotivo, setFMotivo] = useState("");
   const [fSenal, setFSenal] = useState("");
   const [error, setError] = useState("");
+  // Contactos que el asistente nunca atiende (familia, amigos...). Datos inventados de demostración.
+  const [excluidos, setExcluidos] = useState<{ nombre: string; tel: string }[]>([
+    { nombre: "Familia (ejemplo)", tel: "+34 600 000 001" },
+    { nombre: "Amiga (ejemplo)", tel: "+34 600 000 002" },
+  ]);
+  const [exNombre, setExNombre] = useState("");
+  const [exTel, setExTel] = useState("");
+  const [exError, setExError] = useState("");
+
+  function anadirExcluido() {
+    const digitos = exTel.replace(/\D/g, "");
+    if (!exNombre.trim()) return setExError("Pon un nombre para reconocerlo.");
+    if (digitos.length < 9) return setExError("El teléfono parece incompleto.");
+    if (excluidos.some((e) => e.tel.replace(/\D/g, "") === digitos)) return setExError("Ese número ya está en la lista.");
+    setExcluidos((l) => [...l, { nombre: exNombre.trim(), tel: exTel.trim() }]);
+    setExNombre("");
+    setExTel("");
+    setExError("");
+  }
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -1198,6 +1217,41 @@ export default function Panel() {
                 </p>
               </>
             )}
+        </section>
+
+        <section className="mt-10">
+          <h2 className={titulo} style={{ color: "var(--muted)" }}>Contactos que el asistente no atiende</h2>
+          <div className="mt-3 rounded-xl p-4" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              Familia, amigos y cualquier número personal. El asistente no les contesta y no guarda sus mensajes. Los grupos se ignoran siempre.
+            </p>
+            <ul className="mt-3 divide-y" style={{ borderColor: "var(--line)" }}>
+              {excluidos.length === 0 && <li className="py-2 text-sm" style={{ color: "var(--muted)" }}>Todavía no hay ningún contacto en la lista.</li>}
+              {excluidos.map((e) => (
+                <li key={e.tel} className="flex items-center justify-between gap-3 py-2 text-sm" style={{ borderColor: "var(--line)" }}>
+                  <span>
+                    <span className="font-semibold">{e.nombre}</span> <span style={{ color: "var(--muted)" }}>· {e.tel}</span>
+                  </span>
+                  <button
+                    onClick={() => setExcluidos((l) => l.filter((x) => x.tel !== e.tel))}
+                    className="rounded-lg px-3 py-1 text-xs"
+                    style={{ border: "1px solid var(--line)", color: "var(--muted)" }}
+                    aria-label={`Quitar ${e.nombre} de la lista`}
+                  >
+                    Quitar
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+              <input value={exNombre} onChange={(e) => setExNombre(e.target.value)} placeholder="Nombre" className="rounded-lg px-3 py-2 text-sm" style={campo} />
+              <input value={exTel} onChange={(e) => setExTel(e.target.value)} inputMode="tel" placeholder="Teléfono" className="rounded-lg px-3 py-2 text-sm" style={campo} />
+              <button onClick={anadirExcluido} className="rounded-lg px-4 py-2 text-sm font-bold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
+                Añadir
+              </button>
+            </div>
+            {exError && <p className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>{exError}</p>}
+          </div>
         </section>
 
         <p className="mt-8 text-center text-xs" style={{ color: "var(--muted)" }}>
