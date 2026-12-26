@@ -20,12 +20,15 @@ type Cita = {
   senal: number; // señal ya pagada (€)
   nota?: string;
   manual?: boolean;
+  tel?: string;
+  servicio?: string;
+  prof?: string;
 };
 
 type Bloqueo = { id: string; ini: number; fin: number };
 
 // Cierre de varios días seguidos (vacaciones, viaje...). Fechas en formato AAAA-MM-DD.
-type Cierre = { id: string; desde: string; hasta: string; motivo: string };
+type Cierre = { id: string; desde: string; hasta: string; motivo: string; franja: "dia" | "manana" | "tarde" };
 type Cierres = { rangos: Cierre[]; semanales: number[] }; // semanales: 0 = domingo ... 6 = sábado
 
 type Base = { abre: number; cierra: number; citas: Cita[]; cerrado?: boolean; aviso?: string };
@@ -55,6 +58,13 @@ const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const MESES_ABR = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const FESTIVOS = ["12-25", "1-1", "1-6", "5-1", "8-15", "10-12", "11-1", "12-6", "12-8"];
+// Horario real de Amparo: mañana 10-13, descanso 13-16, tarde 16-20. No se da cita que empiece a las 13:00 ni después de las 19:30.
+const DESC_INI = 13;
+const DESC_FIN = 16;
+const ULTIMA_TARDE = 19.5;
+const GRANDE_H = 4; // un tatuaje de 4 h o más llena el día: el asistente no ofrece más citas
+const PROFESIONALES = ["Amparo", "Yubranka"];
+const SERVICIOS = ["Tatuaje", "Piercing", "Micropigmentación"];
 const HH = 64; // alto de una hora en la rejilla (px)
 
 const NOMBRES = ["Noa B.", "Hugo S.", "Elena R.", "Pau M.", "Marta C.", "Iván G.", "Laia F.", "Álex T.", "Carla D.", "Rubén V."];
@@ -83,7 +93,7 @@ const SEMANA: Base[] = [
     citas: [{ id: "s4", ini: 10, dur: 3, cliente: "Dani R.", motivo: "Cráneo con flores, costillas", importe: 350, senal: 50, nota: "Alérgico al látex: avisar." }],
   },
   { abre: 10, cierra: 20, citas: [], aviso: "Festivo: bloquéalo para que el asistente no lo ofrezca." },
-  { abre: 10, cierra: 14, citas: [{ id: "s5", ini: 10, dur: 3, cliente: "Sara L.", motivo: "Retrato de mascota, brazo", importe: 300, senal: 50 }] },
+  { abre: 10, cierra: 20, citas: [{ id: "s5", ini: 10, dur: 3, cliente: "Sara L.", motivo: "Retrato de mascota, brazo", importe: 300, senal: 50 }] },
 ];
 
 const PENDIENTES = [
@@ -200,9 +210,8 @@ function libres(a: number, b: number, ocupado: [number, number][]): [number, num
 }
 
 function genBase(date: Date): Base {
-  const sabado = date.getDay() === 6;
   const abre = 10;
-  const cierra = sabado ? 14 : 20;
+  const cierra = 20;
   const esFestivo = FESTIVOS.includes(`${date.getMonth() + 1}-${date.getDate()}`);
   if (date.getDay() === 0 || date.getDay() === 1 || esFestivo) {
     return { abre, cierra, citas: [], cerrado: true, aviso: esFestivo ? "Festivo: cerrado." : undefined };
@@ -210,11 +219,12 @@ function genBase(date: Date): Base {
   const rnd = mulberry(date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate());
   const r = rnd();
   let n = r < 0.2 ? 0 : r < 0.5 ? 1 : r < 0.8 ? 2 : 3;
-  if (sabado) n = Math.min(n, 2);
   const citas: Cita[] = [];
   let cursor = abre + Math.floor(rnd() * 2);
   for (let i = 0; i < n; i++) {
     const m = MOTIVOS[Math.floor(rnd() * MOTIVOS.length)];
+    if (cursor >= DESC_INI && cursor < DESC_FIN) cursor = DESC_FIN;
+    if (cursor < DESC_INI && cursor + m.h > DESC_INI + 0.5) cursor = DESC_FIN;
     if (cursor + m.h > cierra) break;
     citas.push({
       id: `g-${key(date)}-${i}`,
@@ -231,9 +241,8 @@ function genBase(date: Date): Base {
 }
 
 function baseDe(date: Date): Base {
-  if (date.getFullYear() === 2026 && date.getMonth() === 11 && date.getDate() >= 21 && date.getDate() <= 26) {
-    return SEMANA[date.getDate() - 21];
-  }
+  const dd = Math.round((new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() - new Date(2026, 11, 29).getTime()) / 86400000);
+  if (dd >= 0 && dd <= 4) return SEMANA[dd + 1]; // martes 29 dic - sábado 2 ene (ejemplo escrito a mano)
   return genBase(date);
 }
 
@@ -245,26 +254,40 @@ function motivoCierre(date: Date, cierres: Cierres, tieneCitas: boolean): string
   // Un cierre nunca esconde citas ya apuntadas: ese día se queda abierto hasta que las muevas.
   if (tieneCitas) return null;
   const f = iso(date);
-  const r = cierres.rangos.find((c) => f >= c.desde && f <= c.hasta);
+  const r = cierres.rangos.find((c) => c.franja === "dia" && f >= c.desde && f <= c.hasta);
   if (r) return r.motivo ? `Cerrado: ${r.motivo}.` : "Cerrado por ti.";
   if (cierres.semanales.includes(date.getDay())) return `Cerrado: no abres los ${DIAS[(date.getDay() + 6) % 7].toLowerCase()}.`;
   return null;
 }
 
-function resolver(date: Date, extras: Record<string, Cita[]>, bloqueos: Record<string, Bloqueo[]>, cierres: Cierres): Dia {
-  const cierre = motivoCierre(date, cierres, baseDe(date).citas.length + (extras[key(date)]?.length ?? 0) > 0);
-  const base: Base = cierre ? { ...baseDe(date), citas: [], cerrado: true, aviso: cierre } : baseDe(date);
+function resolver(date: Date, extras: Record<string, Cita[]>, bloqueos: Record<string, Bloqueo[]>, cierres: Cierres, ocultas: string[] = []): Dia {
+  const baseCitas = baseDe(date).citas.filter((c) => !ocultas.includes(c.id));
+  const cierre = motivoCierre(date, cierres, baseCitas.length + (extras[key(date)]?.length ?? 0) > 0);
+  const base: Base = cierre ? { ...baseDe(date), citas: [], cerrado: true, aviso: cierre } : { ...baseDe(date), citas: baseCitas };
   const k = key(date);
   const citas = [...base.citas, ...(cierre ? [] : extras[k] ?? [])].sort((a, b) => a.ini - b.ini);
-  const bl = [...(bloqueos[k] ?? [])].sort((a, b) => a.ini - b.ini);
+  const bl = [...(bloqueos[k] ?? [])];
+  // Franjas bloqueadas por adelantado (mañanas o tardes). Nunca tapan una cita ya apuntada.
+  if (!base.cerrado) {
+    const citasOc: [number, number][] = citas.map((c): [number, number] => [c.ini, c.ini + c.dur]);
+    const f = iso(date);
+    for (const c of cierres.rangos) {
+      if (c.franja === "dia" || f < c.desde || f > c.hasta) continue;
+      const [a, b] = c.franja === "manana" ? [base.abre, DESC_INI] : [DESC_FIN, base.cierra];
+      libres(a, b, citasOc).forEach(([x, y], i) => bl.push({ id: `cierre-${c.id}-${i}`, ini: x, fin: y }));
+    }
+  }
+  bl.sort((a, b) => a.ini - b.ini);
   const horas = citas.reduce((acc, c) => acc + c.dur, 0);
-  const ocupado: [number, number][] = [...citas.map((c): [number, number] => [c.ini, c.ini + c.dur]), ...bl.map((b): [number, number] => [b.ini, b.fin])];
+  const ocupado: [number, number][] = [...citas.map((c): [number, number] => [c.ini, c.ini + c.dur]), ...bl.map((b): [number, number] => [b.ini, b.fin]), [DESC_INI, DESC_FIN]];
   const libre = libres(base.abre, base.cierra, ocupado);
-  const huecos = libre.filter(([a, b]) => b - a >= 1);
+  const grande = citas.some((c) => c.dur >= GRANDE_H);
+  const huecos = grande ? [] : libre.filter(([a, b]) => b - a >= 1);
   const bloqueadoTodo = !base.cerrado && citas.length === 0 && libre.length === 0;
-  const total = base.cierra - base.abre;
+  const total = base.cierra - base.abre - (DESC_FIN - DESC_INI);
   const aviso =
     base.aviso ??
+    (grande ? "Tatuaje grande: el asistente no ofrece más citas este día." : undefined) ??
     (base.cerrado || bloqueadoTodo
       ? undefined
       : horas === 0
@@ -462,18 +485,20 @@ function Rejilla({
   onCobrar,
   onQuitarCita,
   onQuitarBloqueo,
+  onCambiar,
 }: {
   d: Dia;
   onSlot: (t: number) => void;
   onCobrar: (c: Cita) => void;
   onQuitarCita: (date: Date, id: string) => void;
   onQuitarBloqueo: (date: Date, id: string) => void;
+  onCambiar: (date: Date, c: Cita) => void;
 }) {
   const alto = (d.cierra - d.abre) * HH;
   const horas: number[] = [];
   for (let h = d.abre; h < d.cierra; h++) horas.push(h);
   const medias: number[] = [];
-  for (let t = d.abre; t < d.cierra; t += 0.5) medias.push(t);
+  for (let t = d.abre; t < d.cierra; t += 0.5) if (t < DESC_INI || t >= DESC_FIN) medias.push(t);
   return (
     <div className="relative select-none" style={{ height: alto, border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)" }}>
       {horas.map((h) => (
@@ -486,6 +511,14 @@ function Rejilla({
           <span className="absolute left-0 right-0" style={{ top: HH / 2, borderTop: "1px dotted var(--line)" }} />
         </div>
       ))}
+      {d.abre < DESC_INI && d.cierra > DESC_FIN && (
+        <div
+          className="pointer-events-none absolute left-14 right-1 flex items-center justify-center text-xs"
+          style={{ top: (DESC_INI - d.abre) * HH, height: (DESC_FIN - DESC_INI) * HH, color: "var(--muted)", background: "repeating-linear-gradient(45deg, var(--neutralbg), var(--neutralbg) 8px, transparent 8px, transparent 16px)" }}
+        >
+          Descanso · 13:00 – 16:00
+        </div>
+      )}
       {medias.map((t) => (
         <button
           key={t}
@@ -512,9 +545,13 @@ function Rejilla({
           }}
         >
           <span>Bloqueado {fmtH(b.ini)} – {fmtH(b.fin)}</span>
-          <button onClick={() => onQuitarBloqueo(d.date, b.id)} className="rounded-md px-2 py-1" style={{ border: "1px solid var(--line)", color: "var(--text)" }}>
-            Quitar
-          </button>
+          {b.id.startsWith("cierre-") ? (
+            <span>Desde «Días y fechas cerrados»</span>
+          ) : (
+            <button onClick={() => onQuitarBloqueo(d.date, b.id)} className="rounded-md px-2 py-1" style={{ border: "1px solid var(--line)", color: "var(--text)" }}>
+              Quitar
+            </button>
+          )}
         </div>
       ))}
       {d.citas.map((c) => (
@@ -535,8 +572,11 @@ function Rejilla({
             <p className="text-sm font-semibold leading-tight">
               {fmtH(c.ini)} – {fmtH(c.ini + c.dur)} · {c.cliente}
             </p>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <SenalBadge c={c} />
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+              <span className="hidden sm:inline-flex"><SenalBadge c={c} /></span>
+              <button onClick={() => onCambiar(d.date, c)} className="rounded-md px-2 py-1 text-xs" style={{ border: "1px solid var(--line)" }}>
+                Cambiar
+              </button>
               <button onClick={() => onCobrar(c)} className="rounded-md px-3 py-1 text-xs font-semibold" style={{ border: "1px solid var(--accent)", color: "var(--text)" }}>
                 Cobrar
               </button>
@@ -551,6 +591,8 @@ function Rejilla({
             <p className="mt-0.5 text-xs" style={{ color: "var(--muted)" }}>
               {c.motivo}
               {c.importe ? ` · ${euros(c.importe)}` : ""}
+              {c.servicio ? ` · ${c.servicio}` : ""}
+              {c.prof ? ` · ${c.prof}` : ""}
             </p>
           )}
           {c.dur >= 2 && c.nota && <p className="mt-0.5 text-xs" style={{ color: "var(--warn)" }}>⚠ {c.nota}</p>}
@@ -566,12 +608,14 @@ function RejillaSemana({
   onCobrar,
   onAbrir,
   onQuitarBloqueo,
+  onCambiar,
 }: {
   dias: Dia[];
   onSlot: (date: Date, t: number) => void;
   onCobrar: (c: Cita) => void;
   onAbrir: (date: Date) => void;
   onQuitarBloqueo: (date: Date, id: string) => void;
+  onCambiar: (date: Date, c: Cita) => void;
 }) {
   const abiertos = dias.filter((d) => !d.cerrado);
   const abre = Math.min(...(abiertos.length ? abiertos : dias).map((d) => d.abre));
@@ -632,8 +676,16 @@ function RejillaSemana({
                 </div>
               ) : (
                 <>
+                  {d.abre < DESC_INI && d.cierra > DESC_FIN && (
+                    <div
+                      className="pointer-events-none absolute left-0 right-0 flex items-center justify-center text-[11px]"
+                      style={{ top: (DESC_INI - abre) * HH, height: (DESC_FIN - DESC_INI) * HH, color: "var(--muted)", background: "repeating-linear-gradient(45deg, var(--neutralbg), var(--neutralbg) 8px, transparent 8px, transparent 16px)" }}
+                    >
+                      Descanso
+                    </div>
+                  )}
                   {medias
-                    .filter((t) => t >= d.abre && t < d.cierra)
+                    .filter((t) => t >= d.abre && t < d.cierra && (t < DESC_INI || t >= DESC_FIN))
                     .map((t) => (
                       <button
                         key={t}
@@ -661,9 +713,11 @@ function RejillaSemana({
                     >
                       <span>Bloqueado</span>
                       <span>{fmtH(b.ini)}–{fmtH(b.fin)}</span>
-                      <button onClick={() => onQuitarBloqueo(d.date, b.id)} className="mt-0.5 self-start rounded px-1.5 py-0.5" style={{ border: "1px solid var(--line)", color: "var(--text)" }}>
-                        Quitar
-                      </button>
+                      {!b.id.startsWith("cierre-") && (
+                        <button onClick={() => onQuitarBloqueo(d.date, b.id)} className="mt-0.5 self-start rounded px-1.5 py-0.5" style={{ border: "1px solid var(--line)", color: "var(--text)" }}>
+                          Quitar
+                        </button>
+                      )}
                     </div>
                   ))}
                   {d.citas.map((c) => (
@@ -698,9 +752,14 @@ function RejillaSemana({
                         {c.senal > 0 ? `Señal pagada · ${c.senal} €` : "Cita manual"}
                       </p>
                       {c.dur >= 1.5 && (
-                        <button onClick={() => onCobrar(c)} className="mt-1 rounded px-2 py-0.5 text-[11px] font-semibold" style={{ border: "1px solid var(--accent)", color: "var(--text)" }}>
-                          Cobrar
-                        </button>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <button onClick={() => onCobrar(c)} className="rounded px-2 py-0.5 text-[11px] font-semibold" style={{ border: "1px solid var(--accent)", color: "var(--text)" }}>
+                            Cobrar
+                          </button>
+                          <button onClick={() => onCambiar(d.date, c)} className="rounded px-2 py-0.5 text-[11px]" style={{ border: "1px solid var(--line)" }}>
+                            Cambiar
+                          </button>
+                        </div>
                       )}
                     </div>
                   ))}
@@ -717,7 +776,7 @@ function RejillaSemana({
 export default function Panel() {
   const [tema, setTema] = useState<"oscuro" | "claro">("oscuro");
   const [vista, setVista] = useState<Vista>("semana");
-  const [ancla, setAncla] = useState<Date>(new Date(2026, 11, 21));
+  const [ancla, setAncla] = useState<Date>(new Date(2026, 11, 28));
   const [diaSel, setDiaSel] = useState<Date | null>(null);
   const [extras, setExtras] = useState<Record<string, Cita[]>>({});
   const [bloqueos, setBloqueos] = useState<Record<string, Bloqueo[]>>({});
@@ -751,6 +810,20 @@ export default function Panel() {
 
   // Días y fechas en los que no abre (vacaciones, días fijos de descanso...). Solo demostración.
   const [cierres, setCierres] = useState<Cierres>({ rangos: [], semanales: [] });
+  const [ciFranja, setCiFranja] = useState<"dia" | "manana" | "tarde">("dia");
+  const [ocultas, setOcultas] = useState<string[]>([]);
+  const [clientes, setClientes] = useState<{ nombre: string; tel: string }[]>([
+    { nombre: "Lucía M.", tel: "+34 600 000 011" },
+    { nombre: "Dani R.", tel: "+34 600 000 012" },
+    { nombre: "Sara L.", tel: "+34 600 000 013" },
+  ]);
+  const [fTel, setFTel] = useState("");
+  const [fServicio, setFServicio] = useState(SERVICIOS[0]);
+  const [fProf, setFProf] = useState(PROFESIONALES[0]);
+  const [cambiando, setCambiando] = useState<{ date: Date; cita: Cita } | null>(null);
+  const [mFecha, setMFecha] = useState("");
+  const [mIni, setMIni] = useState(10);
+  const [mError, setMError] = useState("");
   const [ciDesde, setCiDesde] = useState("");
   const [ciHasta, setCiHasta] = useState("");
   const [ciMotivo, setCiMotivo] = useState("");
@@ -763,12 +836,13 @@ export default function Panel() {
     // Los días que ya tienen citas se quedan abiertos: hay que avisar a esos clientes primero.
     const abiertos: string[] = [];
     for (let d = new Date(ciDesde + "T00:00:00"); iso(d) <= hasta; d = addDays(d, 1)) {
-      if (resolver(d, extras, bloqueos, { rangos: [], semanales: [] }).citas.length > 0) abiertos.push(`${d.getDate()} ${MESES_ABR[d.getMonth()]}`);
+      if (ciFranja === "dia" && resolver(d, extras, bloqueos, { rangos: [], semanales: [] }, ocultas).citas.length > 0) abiertos.push(`${d.getDate()} ${MESES_ABR[d.getMonth()]}`);
     }
-    setCierres((c) => ({ ...c, rangos: [...c.rangos, { id: nuevoId(), desde: ciDesde, hasta, motivo: ciMotivo.trim() }].sort((a, b) => a.desde.localeCompare(b.desde)) }));
+    setCierres((c) => ({ ...c, rangos: [...c.rangos, { id: nuevoId(), desde: ciDesde, hasta, motivo: ciMotivo.trim(), franja: ciFranja }].sort((a, b) => a.desde.localeCompare(b.desde)) }));
     setCiDesde("");
     setCiHasta("");
     setCiMotivo("");
+    setCiFranja("dia");
     setCiError(abiertos.length ? `Ojo: ${abiertos.join(", ")} ${abiertos.length === 1 ? "ya tiene citas y sigue abierto" : "ya tienen citas y siguen abiertos"}. Muévelas o cancélalas y quedará cerrado.` : "");
   }
 
@@ -807,7 +881,7 @@ export default function Panel() {
   }, []);
 
   const titulo = `${cinzel.className} text-xs font-bold uppercase tracking-[0.25em]`;
-  const res = (date: Date) => resolver(date, extras, bloqueos, cierres);
+  const res = (date: Date) => resolver(date, extras, bloqueos, cierres, ocultas);
 
   // ----- Cobrar -----
   const base = parseFloat(importe.replace(",", ".")) || 0;
@@ -832,6 +906,9 @@ export default function Panel() {
     setFCliente("");
     setFMotivo("");
     setFSenal("");
+    setFTel("");
+    setFServicio(SERVICIOS[0]);
+    setFProf(PROFESIONALES[0]);
     setError("");
   }
 
@@ -839,6 +916,10 @@ export default function Panel() {
     if (!slot) return;
     const d = res(slot.date);
     if (fFin <= fIni) return setError("La hora de fin tiene que ser posterior a la de inicio.");
+    if (pestana === "cita") {
+      if (fIni >= DESC_INI && fIni < DESC_FIN) return setError("No se apunta ninguna cita que empiece entre las 13:00 y las 16:00: es tu descanso.");
+      if (fIni > ULTIMA_TARDE) return setError("La última cita de la tarde empieza a las 19:30.");
+    }
     const choca = [...d.citas.map((c): [number, number] => [c.ini, c.ini + c.dur]), ...d.bloqueos.map((b): [number, number] => [b.ini, b.fin])].some(
       ([a, b]) => fIni < b && fFin > a,
     );
@@ -846,13 +927,47 @@ export default function Panel() {
     const k = key(slot.date);
     if (pestana === "cita") {
       if (!fCliente.trim()) return setError("Escribe el nombre del cliente.");
+      const nombre = fCliente.trim();
+      const conocido = clientes.find((c) => c.nombre.toLowerCase() === nombre.toLowerCase());
+      const tel = fTel.trim() || conocido?.tel || "";
+      if (!conocido && tel.replace(/\D/g, "").length < 9) return setError("Cliente nuevo: pon su teléfono para guardar su ficha.");
+      if (!conocido) setClientes((l) => [...l, { nombre, tel }]);
       const senal = parseFloat(fSenal.replace(",", ".")) || 0;
-      const cita: Cita = { id: nuevoId(), ini: fIni, dur: fFin - fIni, cliente: fCliente.trim(), motivo: fMotivo.trim() || "Cita manual", senal, manual: true };
+      const cita: Cita = { id: nuevoId(), ini: fIni, dur: fFin - fIni, cliente: nombre, motivo: fMotivo.trim() || "Cita manual", senal, manual: true, tel, servicio: fServicio, prof: fProf };
       setExtras((e) => ({ ...e, [k]: [...(e[k] ?? []), cita] }));
     } else {
       setBloqueos((b) => ({ ...b, [k]: [...(b[k] ?? []), { id: nuevoId(), ini: fIni, fin: fFin }] }));
     }
     setSlot(null);
+  }
+
+  function abrirCambio(date: Date, cita: Cita) {
+    setCambiando({ date, cita });
+    setMFecha(iso(date));
+    setMIni(cita.ini);
+    setMError("");
+  }
+
+  function guardarCambio() {
+    if (!cambiando || !mFecha) return;
+    const { date, cita } = cambiando;
+    const nueva = new Date(mFecha + "T00:00:00");
+    const antes = res(date);
+    const d = res(nueva);
+    if (d.cerrado) return setMError(`Ese día está cerrado${d.aviso ? ` (${d.aviso.replace(/\.$/, "")})` : ""}.`);
+    const fin = mIni + cita.dur;
+    if (mIni >= DESC_INI && mIni < DESC_FIN) return setMError("No puede empezar entre las 13:00 y las 16:00: es tu descanso.");
+    if (mIni > ULTIMA_TARDE) return setMError("La última cita de la tarde empieza a las 19:30.");
+    if (fin > d.cierra) return setMError("Se pasa de la hora de cierre.");
+    const otras = d.citas.filter((c) => c.id !== cita.id).map((c): [number, number] => [c.ini, c.ini + c.dur]);
+    const choca = [...otras, ...d.bloqueos.map((b): [number, number] => [b.ini, b.fin])].some(([a, b]) => mIni < b && fin > a);
+    if (choca) return setMError("Ese tramo choca con otra cita o con un bloqueo. Elige otra hora.");
+    // Se quita de su sitio y se apunta en el nuevo (guardando todos sus datos).
+    if (antes.citas.some((c) => c.id === cita.id) && !cita.manual) setOcultas((o) => [...o, cita.id]);
+    else setExtras((e) => ({ ...e, [key(date)]: (e[key(date)] ?? []).filter((c) => c.id !== cita.id) }));
+    const movida: Cita = { ...cita, ini: mIni, manual: true };
+    setExtras((e) => ({ ...e, [key(nueva)]: [...(e[key(nueva)] ?? []).filter((c) => c.id !== cita.id), movida] }));
+    setCambiando(null);
   }
 
   function quitarCita(date: Date, id: string) {
@@ -969,7 +1084,7 @@ export default function Panel() {
             <button onClick={() => mover(1)} aria-label="Siguiente" className="h-9 w-9 rounded-full text-lg" style={{ border: "1px solid var(--line)" }}>
               ›
             </button>
-            <button onClick={() => irA(vista, new Date(2026, 11, 21))} className="ml-1 rounded-full px-3 py-1.5 text-xs font-semibold" style={{ border: "1px solid var(--line)", color: "var(--muted)" }}>
+            <button onClick={() => irA(vista, new Date(2026, 11, 28))} className="ml-1 rounded-full px-3 py-1.5 text-xs font-semibold" style={{ border: "1px solid var(--line)", color: "var(--muted)" }}>
               Hoy
             </button>
           </div>
@@ -1045,14 +1160,14 @@ export default function Panel() {
               {dDia.cerrado ? (
                 <p className="rounded-xl p-6 text-center" style={{ border: "1px dashed var(--line)", color: "var(--muted)" }}>Cerrado este día.</p>
               ) : (
-                <Rejilla d={dDia} onSlot={(t) => abrirSlot(ancla, t)} onCobrar={abrirCobro} onQuitarCita={quitarCita} onQuitarBloqueo={quitarBloqueo} />
+                <Rejilla d={dDia} onSlot={(t) => abrirSlot(ancla, t)} onCobrar={abrirCobro} onQuitarCita={quitarCita} onQuitarBloqueo={quitarBloqueo} onCambiar={abrirCambio} />
               )}
             </div>
             {!dDia.cerrado && (
               <aside className="mt-6 space-y-3 lg:mt-0 lg:w-80">
                 <h2 className={titulo} style={{ color: "var(--muted)" }}>{dDia.dia} {dDia.fecha}</h2>
                 <p className="text-sm" style={{ color: "var(--muted)" }}>
-                  {fmtDur(dDia.horas)} de {dDia.cierra - dDia.abre} h con citas.
+                  {fmtDur(dDia.horas)} de {dDia.cierra - dDia.abre - (DESC_FIN - DESC_INI)} h con citas.
                 </p>
                 {dDia.aviso && (
                   <p className="rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>◔ {dDia.aviso}</p>
@@ -1063,11 +1178,11 @@ export default function Panel() {
                   <button onClick={() => abrirSlot(ancla, dDia.huecos[0]?.[0] ?? dDia.abre)} className="rounded-lg px-3 py-2 text-sm font-semibold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
                     + Cita manual
                   </button>
-                  <button onClick={() => bloquearRango(ancla, dDia.abre, Math.min(14, dDia.cierra))} className="rounded-lg px-3 py-2 text-sm" style={{ border: "1px solid var(--line)" }}>
+                  <button onClick={() => bloquearRango(ancla, dDia.abre, DESC_INI)} className="rounded-lg px-3 py-2 text-sm" style={{ border: "1px solid var(--line)" }}>
                     Bloquear mañana
                   </button>
-                  {dDia.cierra > 14 && (
-                    <button onClick={() => bloquearRango(ancla, 14, dDia.cierra)} className="rounded-lg px-3 py-2 text-sm" style={{ border: "1px solid var(--line)" }}>
+                  {dDia.cierra > DESC_FIN && (
+                    <button onClick={() => bloquearRango(ancla, DESC_FIN, dDia.cierra)} className="rounded-lg px-3 py-2 text-sm" style={{ border: "1px solid var(--line)" }}>
                       Bloquear tarde
                     </button>
                   )}
@@ -1093,6 +1208,7 @@ export default function Panel() {
               onCobrar={abrirCobro}
               onAbrir={(date) => irA("día", date)}
               onQuitarBloqueo={quitarBloqueo}
+              onCambiar={abrirCambio}
             />
             <div className="mt-4 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3" style={{ color: "var(--muted)" }}>
               {semanaDias
@@ -1272,10 +1388,27 @@ export default function Panel() {
         </section>
 
         <section className="mt-10">
+          <h2 className={titulo} style={{ color: "var(--muted)" }}>Fichas de clientes</h2>
+          <div className="mt-3 rounded-xl p-4" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              Cada vez que apuntas una cita a un cliente nuevo, con su nombre y teléfono, se crea su ficha y queda guardado su contacto. La próxima vez lo eliges de la lista y ya sale su teléfono. (La facturación la dejamos para hablarla con tu gestoría.)
+            </p>
+            <ul className="mt-3 divide-y" style={{ borderColor: "var(--line)" }}>
+              {clientes.map((c) => (
+                <li key={c.tel} className="flex items-center justify-between gap-3 py-2 text-sm" style={{ borderColor: "var(--line)" }}>
+                  <span className="font-semibold">{c.nombre}</span>
+                  <span style={{ color: "var(--muted)" }}>{c.tel}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section className="mt-10">
           <h2 className={titulo} style={{ color: "var(--muted)" }}>Días y fechas cerrados</h2>
           <div className="mt-3 rounded-xl p-4" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
             <p className="text-sm" style={{ color: "var(--muted)" }}>
-              Cierra los días que quieras, cuando quieras: vacaciones, un viaje, un día de descanso fijo… Esos días salen como «Cerrado» en la agenda y el asistente no ofrece huecos. Un día fijo de descanso no esconde citas que ya tengas apuntadas. Para bloquear solo unas horas, pulsa una hora libre de la agenda.
+              Cierra con antelación los días, mañanas o tardes que quieras (por ejemplo, dos meses antes): vacaciones, días de diseño, un viaje, un descanso fijo… Lo que dejes sin bloquear lo va llenando la agenda. Esos días salen como «Cerrado» en la agenda y el asistente no ofrece huecos. Un día fijo de descanso no esconde citas que ya tengas apuntadas. Para bloquear solo unas horas, pulsa una hora libre de la agenda.
             </p>
             <p className="mt-4 text-xs font-bold uppercase tracking-widest" style={{ color: "var(--muted)" }}>Días fijos de descanso</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -1301,6 +1434,7 @@ export default function Panel() {
                 <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm" style={{ borderColor: "var(--line)" }}>
                   <span>
                     <span className="font-semibold">{c.desde === c.hasta ? fechaLarga(c.desde) : `${fechaLarga(c.desde)} – ${fechaLarga(c.hasta)}`}</span>
+                    {c.franja !== "dia" && <span style={{ color: "var(--muted)" }}> · solo {c.franja === "manana" ? "mañanas" : "tardes"}</span>}
                     {c.motivo && <span style={{ color: "var(--muted)" }}> · {c.motivo}</span>}
                   </span>
                   <button
@@ -1323,6 +1457,19 @@ export default function Panel() {
                 Hasta (si es un solo día, déjalo vacío)
                 <input type="date" value={ciHasta} min={ciDesde || undefined} onChange={(e) => setCiHasta(e.target.value)} className="mt-1 block w-full rounded-lg px-3 py-2 text-sm" style={campo} />
               </label>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {([["dia", "Días enteros"], ["manana", "Solo mañanas"], ["tarde", "Solo tardes"]] as const).map(([v, t]) => (
+                <button
+                  key={v}
+                  onClick={() => setCiFranja(v)}
+                  aria-pressed={ciFranja === v}
+                  className="rounded-lg px-3 py-2 text-sm"
+                  style={ciFranja === v ? { background: "var(--accent)", color: "var(--accent-text)", fontWeight: 700 } : { border: "1px solid var(--line)" }}
+                >
+                  {t}
+                </button>
+              ))}
             </div>
             <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
               <input value={ciMotivo} onChange={(e) => setCiMotivo(e.target.value)} placeholder="Motivo (opcional): vacaciones, viaje…" className="rounded-lg px-3 py-2 text-sm" style={campo} />
@@ -1407,9 +1554,39 @@ export default function Panel() {
             {pestana === "cita" && (
               <div className="mt-3 space-y-3 text-sm">
                 <label className="block" style={{ color: "var(--muted)" }}>
-                  Cliente
-                  <input value={fCliente} onChange={(e) => setFCliente(e.target.value)} className="mt-1 w-full rounded-lg px-3 py-2" style={campo} placeholder="Nombre" />
+                  Cliente (escribe y elige uno que ya tengas, o pon uno nuevo)
+                  <input
+                    value={fCliente}
+                    list="lista-clientes"
+                    onChange={(e) => {
+                      setFCliente(e.target.value);
+                      const c = clientes.find((x) => x.nombre.toLowerCase() === e.target.value.trim().toLowerCase());
+                      if (c) setFTel(c.tel);
+                    }}
+                    className="mt-1 w-full rounded-lg px-3 py-2"
+                    style={campo}
+                    placeholder="Nombre"
+                  />
+                  <datalist id="lista-clientes">{clientes.map((c) => <option key={c.tel} value={c.nombre} />)}</datalist>
                 </label>
+                <label className="block" style={{ color: "var(--muted)" }}>
+                  Teléfono (se guarda en su ficha)
+                  <input value={fTel} onChange={(e) => setFTel(e.target.value)} inputMode="tel" className="mt-1 w-full rounded-lg px-3 py-2" style={campo} placeholder="+34 …" />
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block" style={{ color: "var(--muted)" }}>
+                    Servicio
+                    <select value={fServicio} onChange={(e) => setFServicio(e.target.value)} className="mt-1 w-full rounded-lg px-2 py-2" style={campo}>
+                      {SERVICIOS.map((x) => <option key={x}>{x}</option>)}
+                    </select>
+                  </label>
+                  <label className="block" style={{ color: "var(--muted)" }}>
+                    Profesional
+                    <select value={fProf} onChange={(e) => setFProf(e.target.value)} className="mt-1 w-full rounded-lg px-2 py-2" style={campo}>
+                      {PROFESIONALES.map((x) => <option key={x}>{x}</option>)}
+                    </select>
+                  </label>
+                </div>
                 <label className="block" style={{ color: "var(--muted)" }}>
                   Qué se hace
                   <input value={fMotivo} onChange={(e) => setFMotivo(e.target.value)} className="mt-1 w-full rounded-lg px-3 py-2" style={campo} placeholder="Ej.: sesión 2, retrato de mascota" />
@@ -1429,6 +1606,37 @@ export default function Panel() {
                 {pestana === "cita" ? "Apuntar cita" : "Bloquear"}
               </button>
               <button onClick={() => setSlot(null)} className="rounded-lg px-4 py-2.5 font-semibold" style={{ border: "1px solid var(--line)" }}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cambiando && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" style={{ background: "var(--overlay)" }} onClick={() => setCambiando(null)}>
+          <div className="w-full max-w-sm rounded-2xl p-5" style={{ background: "var(--card)", border: "1px solid var(--line)" }} onClick={(e) => e.stopPropagation()}>
+            <p className={titulo} style={{ color: "var(--muted)" }}>Cambiar la cita de</p>
+            <p className={`${cinzel.className} text-xl font-bold`}>{cambiando.cita.cliente}</p>
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>Dura {fmtDur(cambiando.cita.dur)}. Se mantienen sus datos, la señal y el resto de la ficha.</p>
+            <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+              <label className="block" style={{ color: "var(--muted)" }}>
+                Nuevo día
+                <input type="date" value={mFecha} onChange={(e) => setMFecha(e.target.value)} className="mt-1 w-full rounded-lg px-2 py-2" style={campo} />
+              </label>
+              <label className="block" style={{ color: "var(--muted)" }}>
+                Nueva hora
+                <select value={mIni} onChange={(e) => setMIni(Number(e.target.value))} className="mt-1 w-full rounded-lg px-2 py-2" style={campo}>
+                  {opcionesHora(10, ULTIMA_TARDE).filter((t) => t < DESC_INI || t >= DESC_FIN).map((t) => <option key={t} value={t}>{fmtH(t)}</option>)}
+                </select>
+              </label>
+            </div>
+            {mError && <p className="mt-3 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>{mError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button onClick={guardarCambio} className="flex-1 rounded-lg py-2.5 font-bold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
+                Guardar cambio
+              </button>
+              <button onClick={() => setCambiando(null)} className="rounded-lg px-4 py-2.5 font-semibold" style={{ border: "1px solid var(--line)" }}>
                 Cancelar
               </button>
             </div>
