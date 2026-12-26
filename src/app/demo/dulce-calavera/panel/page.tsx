@@ -24,6 +24,10 @@ type Cita = {
 
 type Bloqueo = { id: string; ini: number; fin: number };
 
+// Cierre de varios días seguidos (vacaciones, viaje...). Fechas en formato AAAA-MM-DD.
+type Cierre = { id: string; desde: string; hasta: string; motivo: string };
+type Cierres = { rangos: Cierre[]; semanales: number[] }; // semanales: 0 = domingo ... 6 = sábado
+
 type Base = { abre: number; cierra: number; citas: Cita[]; cerrado?: boolean; aviso?: string };
 
 type Dia = {
@@ -233,10 +237,25 @@ function baseDe(date: Date): Base {
   return genBase(date);
 }
 
-function resolver(date: Date, extras: Record<string, Cita[]>, bloqueos: Record<string, Bloqueo[]>): Dia {
-  const base = baseDe(date);
+function iso(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function motivoCierre(date: Date, cierres: Cierres, tieneCitas: boolean): string | null {
+  // Un cierre nunca esconde citas ya apuntadas: ese día se queda abierto hasta que las muevas.
+  if (tieneCitas) return null;
+  const f = iso(date);
+  const r = cierres.rangos.find((c) => f >= c.desde && f <= c.hasta);
+  if (r) return r.motivo ? `Cerrado: ${r.motivo}.` : "Cerrado por ti.";
+  if (cierres.semanales.includes(date.getDay())) return `Cerrado: no abres los ${DIAS[(date.getDay() + 6) % 7].toLowerCase()}.`;
+  return null;
+}
+
+function resolver(date: Date, extras: Record<string, Cita[]>, bloqueos: Record<string, Bloqueo[]>, cierres: Cierres): Dia {
+  const cierre = motivoCierre(date, cierres, baseDe(date).citas.length + (extras[key(date)]?.length ?? 0) > 0);
+  const base: Base = cierre ? { ...baseDe(date), citas: [], cerrado: true, aviso: cierre } : baseDe(date);
   const k = key(date);
-  const citas = [...base.citas, ...(extras[k] ?? [])].sort((a, b) => a.ini - b.ini);
+  const citas = [...base.citas, ...(cierre ? [] : extras[k] ?? [])].sort((a, b) => a.ini - b.ini);
   const bl = [...(bloqueos[k] ?? [])].sort((a, b) => a.ini - b.ini);
   const horas = citas.reduce((acc, c) => acc + c.dur, 0);
   const ocupado: [number, number][] = [...citas.map((c): [number, number] => [c.ini, c.ini + c.dur]), ...bl.map((b): [number, number] => [b.ini, b.fin])];
@@ -730,6 +749,39 @@ export default function Panel() {
   const [exTel, setExTel] = useState("");
   const [exError, setExError] = useState("");
 
+  // Días y fechas en los que no abre (vacaciones, días fijos de descanso...). Solo demostración.
+  const [cierres, setCierres] = useState<Cierres>({ rangos: [], semanales: [] });
+  const [ciDesde, setCiDesde] = useState("");
+  const [ciHasta, setCiHasta] = useState("");
+  const [ciMotivo, setCiMotivo] = useState("");
+  const [ciError, setCiError] = useState("");
+
+  function anadirCierre() {
+    if (!ciDesde) return setCiError("Elige el primer día.");
+    const hasta = ciHasta || ciDesde;
+    if (hasta < ciDesde) return setCiError("El último día no puede ser anterior al primero.");
+    // Los días que ya tienen citas se quedan abiertos: hay que avisar a esos clientes primero.
+    const abiertos: string[] = [];
+    for (let d = new Date(ciDesde + "T00:00:00"); iso(d) <= hasta; d = addDays(d, 1)) {
+      if (resolver(d, extras, bloqueos, { rangos: [], semanales: [] }).citas.length > 0) abiertos.push(`${d.getDate()} ${MESES_ABR[d.getMonth()]}`);
+    }
+    setCierres((c) => ({ ...c, rangos: [...c.rangos, { id: nuevoId(), desde: ciDesde, hasta, motivo: ciMotivo.trim() }].sort((a, b) => a.desde.localeCompare(b.desde)) }));
+    setCiDesde("");
+    setCiHasta("");
+    setCiMotivo("");
+    setCiError(abiertos.length ? `Ojo: ${abiertos.join(", ")} ${abiertos.length === 1 ? "ya tiene citas y sigue abierto" : "ya tienen citas y siguen abiertos"}. Muévelas o cancélalas y quedará cerrado.` : "");
+  }
+
+  function alternarSemanal(dow: number) {
+    setCiError("");
+    setCierres((c) => ({ ...c, semanales: c.semanales.includes(dow) ? c.semanales.filter((x) => x !== dow) : [...c.semanales, dow] }));
+  }
+
+  function fechaLarga(f: string) {
+    const [y, m, d] = f.split("-").map(Number);
+    return `${d} ${MESES_ABR[m - 1]} ${y}`;
+  }
+
   function anadirExcluido() {
     const digitos = exTel.replace(/\D/g, "");
     if (!exNombre.trim()) return setExError("Pon un nombre para reconocerlo.");
@@ -755,7 +807,7 @@ export default function Panel() {
   }, []);
 
   const titulo = `${cinzel.className} text-xs font-bold uppercase tracking-[0.25em]`;
-  const res = (date: Date) => resolver(date, extras, bloqueos);
+  const res = (date: Date) => resolver(date, extras, bloqueos, cierres);
 
   // ----- Cobrar -----
   const base = parseFloat(importe.replace(",", ".")) || 0;
@@ -1217,6 +1269,69 @@ export default function Panel() {
                 </p>
               </>
             )}
+        </section>
+
+        <section className="mt-10">
+          <h2 className={titulo} style={{ color: "var(--muted)" }}>Días y fechas cerrados</h2>
+          <div className="mt-3 rounded-xl p-4" style={{ border: "1px solid var(--line)", background: "var(--card)" }}>
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              Cierra los días que quieras, cuando quieras: vacaciones, un viaje, un día de descanso fijo… Esos días salen como «Cerrado» en la agenda y el asistente no ofrece huecos. Un día fijo de descanso no esconde citas que ya tengas apuntadas. Para bloquear solo unas horas, pulsa una hora libre de la agenda.
+            </p>
+            <p className="mt-4 text-xs font-bold uppercase tracking-widest" style={{ color: "var(--muted)" }}>Días fijos de descanso</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {[1, 2, 3, 4, 5, 6, 0].map((dow) => {
+                const on = cierres.semanales.includes(dow);
+                return (
+                  <button
+                    key={dow}
+                    onClick={() => alternarSemanal(dow)}
+                    aria-pressed={on}
+                    className="rounded-lg px-3 py-2 text-sm"
+                    style={on ? { background: "var(--accent)", color: "var(--accent-text)", fontWeight: 700 } : { border: "1px solid var(--line)" }}
+                  >
+                    {DIAS[(dow + 6) % 7]}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-4 text-xs font-bold uppercase tracking-widest" style={{ color: "var(--muted)" }}>Fechas concretas</p>
+            <ul className="mt-2 divide-y" style={{ borderColor: "var(--line)" }}>
+              {cierres.rangos.length === 0 && <li className="py-2 text-sm" style={{ color: "var(--muted)" }}>No hay ninguna fecha cerrada.</li>}
+              {cierres.rangos.map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm" style={{ borderColor: "var(--line)" }}>
+                  <span>
+                    <span className="font-semibold">{c.desde === c.hasta ? fechaLarga(c.desde) : `${fechaLarga(c.desde)} – ${fechaLarga(c.hasta)}`}</span>
+                    {c.motivo && <span style={{ color: "var(--muted)" }}> · {c.motivo}</span>}
+                  </span>
+                  <button
+                    onClick={() => setCierres((x) => ({ ...x, rangos: x.rangos.filter((r) => r.id !== c.id) }))}
+                    className="rounded-lg px-3 py-1 text-xs"
+                    style={{ border: "1px solid var(--line)", color: "var(--muted)" }}
+                    aria-label="Volver a abrir esas fechas"
+                  >
+                    Volver a abrir
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <label className="text-xs" style={{ color: "var(--muted)" }}>
+                Desde
+                <input type="date" value={ciDesde} onChange={(e) => setCiDesde(e.target.value)} className="mt-1 block w-full rounded-lg px-3 py-2 text-sm" style={campo} />
+              </label>
+              <label className="text-xs" style={{ color: "var(--muted)" }}>
+                Hasta (si es un solo día, déjalo vacío)
+                <input type="date" value={ciHasta} min={ciDesde || undefined} onChange={(e) => setCiHasta(e.target.value)} className="mt-1 block w-full rounded-lg px-3 py-2 text-sm" style={campo} />
+              </label>
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
+              <input value={ciMotivo} onChange={(e) => setCiMotivo(e.target.value)} placeholder="Motivo (opcional): vacaciones, viaje…" className="rounded-lg px-3 py-2 text-sm" style={campo} />
+              <button onClick={anadirCierre} className="rounded-lg px-4 py-2 text-sm font-bold" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>
+                Cerrar fechas
+              </button>
+            </div>
+            {ciError && <p className="mt-2 rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>{ciError}</p>}
+          </div>
         </section>
 
         <section className="mt-10">
