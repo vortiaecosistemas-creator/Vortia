@@ -17,7 +17,7 @@ export default function Page() {
       <Chat
         persona="dulce-calavera"
         nombre="Dulce Calavera Tattoo"
-        saludo="Hola, soy el asistente de Amparo. Cuéntame qué te gustaría hacerte: tatuaje, piercing o micropigmentación."
+        saludo="Hola, soy Maria, la asistente de Dulce Calavera. Cuéntame qué te gustaría hacerte: tatuaje, piercing o micropigmentación."
       />
       <p className="max-w-md text-center text-xs text-gray-500">
         Demostración con datos de ejemplo. Los huecos de agenda no son reales y no se guarda ninguna conversación.

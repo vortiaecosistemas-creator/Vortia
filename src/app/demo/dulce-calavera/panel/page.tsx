@@ -204,7 +204,7 @@ function genBase(date: Date): Base {
   const abre = 10;
   const cierra = sabado ? 14 : 20;
   const esFestivo = FESTIVOS.includes(`${date.getMonth() + 1}-${date.getDate()}`);
-  if (date.getDay() === 0 || esFestivo) {
+  if (date.getDay() === 0 || date.getDay() === 1 || esFestivo) {
     return { abre, cierra, citas: [], cerrado: true, aviso: esFestivo ? "Festivo: cerrado." : undefined };
   }
   const rnd = mulberry(date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate());
@@ -1021,7 +1021,7 @@ export default function Panel() {
               <div>
                 <p className="text-sm font-semibold">Reservas automáticas</p>
                 <p className="text-xs" style={{ color: "var(--muted)" }}>
-                  {reservasAuto ? "El asistente ofrece tus huecos y envía el enlace de pago de la señal." : "El asistente no ofrece huecos: recoge los datos y tú das la cita."}
+                  {reservasAuto ? "El asistente ofrece tus huecos y explica cómo pagar la señal (Bizum al mismo número o en el estudio)." : "El asistente no ofrece huecos: recoge los datos y tú das la cita."}
                 </p>
               </div>
               <Interruptor activo={reservasAuto} onChange={setReservasAuto} etiqueta="Reservas automáticas" />
@@ -1034,7 +1034,7 @@ export default function Panel() {
               <Interruptor activo={recordatorioAuto} onChange={setRecordatorioAuto} etiqueta="Recordatorio a los 2 días" />
             </div>
             <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>
-              Una cita solo se apunta cuando la señal está pagada. Contesta a tus familiares y amigos con normalidad: el asistente solo atiende a números nuevos y a los que tú no hayas marcado como personales.
+              Una cita solo se apunta cuando la señal está pagada. Contesta a tus familiares y amigos con normalidad: el asistente atiende a todos tus clientes, nuevos o ya conocidos, menos a los números que hayas marcado como personales.
             </p>
           </section>
         </div>
