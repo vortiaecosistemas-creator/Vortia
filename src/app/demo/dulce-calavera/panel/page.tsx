@@ -62,7 +62,7 @@ const FESTIVOS = ["12-25", "1-1", "1-6", "5-1", "8-15", "10-12", "11-1", "12-6",
 const DESC_INI = 13;
 const DESC_FIN = 16;
 const ULTIMA_TARDE = 19.5;
-const GRANDE_H = 4; // un tatuaje de 4 h o más llena el día: el asistente no ofrece más citas
+const GRANDE_H = 3; // con un tatuaje de 3 h o más ese día, el asistente solo ofrece citas de menos de 3 h
 const PROFESIONALES = ["Amparo", "Yubranka"];
 const SERVICIOS = ["Tatuaje", "Piercing", "Micropigmentación"];
 const HH = 64; // alto de una hora en la rejilla (px)
@@ -93,7 +93,7 @@ const SEMANA: Base[] = [
     citas: [{ id: "s4", ini: 10, dur: 3, cliente: "Dani R.", motivo: "Cráneo con flores, costillas", importe: 350, senal: 50, nota: "Alérgico al látex: avisar." }],
   },
   { abre: 10, cierra: 20, citas: [], aviso: "Festivo: bloquéalo para que el asistente no lo ofrezca." },
-  { abre: 10, cierra: 20, citas: [{ id: "s5", ini: 10, dur: 3, cliente: "Sara L.", motivo: "Retrato de mascota, brazo", importe: 300, senal: 50 }] },
+  { abre: 10, cierra: 13, citas: [{ id: "s5", ini: 10, dur: 3, cliente: "Sara L.", motivo: "Retrato de mascota, brazo", importe: 300, senal: 50 }] },
 ];
 
 const PENDIENTES = [
@@ -211,7 +211,7 @@ function libres(a: number, b: number, ocupado: [number, number][]): [number, num
 
 function genBase(date: Date): Base {
   const abre = 10;
-  const cierra = 20;
+  const cierra = date.getDay() === 6 ? 13 : 20; // el sábado solo de 10 a 13
   const esFestivo = FESTIVOS.includes(`${date.getMonth() + 1}-${date.getDate()}`);
   if (date.getDay() === 0 || date.getDay() === 1 || esFestivo) {
     return { abre, cierra, citas: [], cerrado: true, aviso: esFestivo ? "Festivo: cerrado." : undefined };
@@ -282,12 +282,12 @@ function resolver(date: Date, extras: Record<string, Cita[]>, bloqueos: Record<s
   const ocupado: [number, number][] = [...citas.map((c): [number, number] => [c.ini, c.ini + c.dur]), ...bl.map((b): [number, number] => [b.ini, b.fin]), [DESC_INI, DESC_FIN]];
   const libre = libres(base.abre, base.cierra, ocupado);
   const grande = citas.some((c) => c.dur >= GRANDE_H);
-  const huecos = grande ? [] : libre.filter(([a, b]) => b - a >= 1);
+  const huecos = libre.filter(([a, b]) => b - a >= 1);
   const bloqueadoTodo = !base.cerrado && citas.length === 0 && libre.length === 0;
-  const total = base.cierra - base.abre - (DESC_FIN - DESC_INI);
+  const total = base.cierra - base.abre - (base.cierra > DESC_FIN ? DESC_FIN - DESC_INI : 0);
   const aviso =
     base.aviso ??
-    (grande ? "Tatuaje grande: el asistente no ofrece más citas este día." : undefined) ??
+    (grande ? `Tatuaje grande (${GRANDE_H} h o más): este día el asistente solo ofrece citas de menos de ${GRANDE_H} h.` : undefined) ??
     (base.cerrado || bloqueadoTodo
       ? undefined
       : horas === 0
@@ -676,6 +676,14 @@ function RejillaSemana({
                 </div>
               ) : (
                 <>
+                  {d.cierra < cierra && (
+                    <div
+                      className="pointer-events-none absolute left-0 right-0 flex items-center justify-center text-[11px]"
+                      style={{ top: (d.cierra - abre) * HH, height: (cierra - d.cierra) * HH, color: "var(--muted)", background: "repeating-linear-gradient(45deg, var(--neutralbg), var(--neutralbg) 8px, transparent 8px, transparent 16px)" }}
+                    >
+                      Cerrado
+                    </div>
+                  )}
                   {d.abre < DESC_INI && d.cierra > DESC_FIN && (
                     <div
                       className="pointer-events-none absolute left-0 right-0 flex items-center justify-center text-[11px]"
@@ -919,6 +927,7 @@ export default function Panel() {
     if (pestana === "cita") {
       if (fIni >= DESC_INI && fIni < DESC_FIN) return setError("No se apunta ninguna cita que empiece entre las 13:00 y las 16:00: es tu descanso.");
       if (fIni > ULTIMA_TARDE) return setError("La última cita de la tarde empieza a las 19:30.");
+      if (fFin - fIni >= GRANDE_H && d.citas.some((c) => c.dur >= GRANDE_H)) return setError(`Ese día ya tienes un tatuaje de ${GRANDE_H} h o más: solo caben citas de menos de ${GRANDE_H} h.`);
     }
     const choca = [...d.citas.map((c): [number, number] => [c.ini, c.ini + c.dur]), ...d.bloqueos.map((b): [number, number] => [b.ini, b.fin])].some(
       ([a, b]) => fIni < b && fFin > a,
@@ -959,6 +968,7 @@ export default function Panel() {
     if (mIni >= DESC_INI && mIni < DESC_FIN) return setMError("No puede empezar entre las 13:00 y las 16:00: es tu descanso.");
     if (mIni > ULTIMA_TARDE) return setMError("La última cita de la tarde empieza a las 19:30.");
     if (fin > d.cierra) return setMError("Se pasa de la hora de cierre.");
+    if (cita.dur >= GRANDE_H && d.citas.some((c) => c.id !== cita.id && c.dur >= GRANDE_H)) return setMError(`Ese día ya tienes un tatuaje de ${GRANDE_H} h o más: solo caben citas de menos de ${GRANDE_H} h.`);
     const otras = d.citas.filter((c) => c.id !== cita.id).map((c): [number, number] => [c.ini, c.ini + c.dur]);
     const choca = [...otras, ...d.bloqueos.map((b): [number, number] => [b.ini, b.fin])].some(([a, b]) => mIni < b && fin > a);
     if (choca) return setMError("Ese tramo choca con otra cita o con un bloqueo. Elige otra hora.");
@@ -1167,7 +1177,7 @@ export default function Panel() {
               <aside className="mt-6 space-y-3 lg:mt-0 lg:w-80">
                 <h2 className={titulo} style={{ color: "var(--muted)" }}>{dDia.dia} {dDia.fecha}</h2>
                 <p className="text-sm" style={{ color: "var(--muted)" }}>
-                  {fmtDur(dDia.horas)} de {dDia.cierra - dDia.abre - (DESC_FIN - DESC_INI)} h con citas.
+                  {fmtDur(dDia.horas)} de {dDia.cierra - dDia.abre - (dDia.cierra > DESC_FIN ? DESC_FIN - DESC_INI : 0)} h con citas.
                 </p>
                 {dDia.aviso && (
                   <p className="rounded-lg px-3 py-2 text-xs" style={{ background: "var(--warnbg)", color: "var(--warn)" }}>◔ {dDia.aviso}</p>
